@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { ApiClient } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -9,14 +9,28 @@ import {
   RefreshCw,
   AlertTriangle,
   CheckCircle2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Search,
+  X,
+  ArrowUp,
+  ArrowDown,
+  CheckSquare,
+  Square
 } from 'lucide-react';
+
+type TrashSortKey = 'filename' | 'extension' | 'source_name' | 'original_relative_path' | 'size_bytes' | 'trashed_at';
 
 export const TrashView: React.FC = () => {
   const { toast } = useToast();
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedSourceId, setSelectedSourceId] = useState<string>('');
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [extFilter, setExtFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'' | 'online' | 'offline'>('');
+  const [sortKey, setSortKey] = useState<TrashSortKey>('trashed_at');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const loadTrash = async () => {
@@ -101,7 +115,102 @@ export const TrashView: React.FC = () => {
   const bySource: any[] = data?.by_source || [];
   const totalEffectiveBytes = data?.total_effective_bytes ?? data?.total_bytes ?? 0;
   const totalEffectiveCount = data?.total_effective_count ?? data?.total_count ?? 0;
-  const items: any[] = (data?.items || []).filter((it: any) => !selectedSourceId || it.source_id === selectedSourceId);
+  const allItems: any[] = data?.items || [];
+
+  const getExt = (filename: string) => {
+    const idx = (filename || '').lastIndexOf('.');
+    return idx >= 0 ? filename.slice(idx + 1).toUpperCase() : '—';
+  };
+
+  const availableExtensions = useMemo(() => {
+    const set = new Set<string>();
+    allItems.forEach((it) => {
+      const e = getExt(it.filename);
+      if (e !== '—') set.add(e);
+    });
+    return Array.from(set).sort();
+  }, [allItems]);
+
+  const items = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const filtered = allItems.filter((it) => {
+      if (selectedSourceId && it.source_id !== selectedSourceId) return false;
+      if (extFilter && getExt(it.filename) !== extFilter) return false;
+      if (statusFilter === 'online' && !it.is_source_online) return false;
+      if (statusFilter === 'offline' && it.is_source_online) return false;
+      if (q) {
+        const hay = `${it.filename || ''} ${it.original_relative_path || ''} ${it.source_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...filtered].sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === 'size_bytes') {
+        cmp = (a.size_bytes || 0) - (b.size_bytes || 0);
+      } else if (sortKey === 'trashed_at') {
+        const ta = a.trashed_at ? new Date(a.trashed_at).getTime() : 0;
+        const tb = b.trashed_at ? new Date(b.trashed_at).getTime() : 0;
+        cmp = ta - tb;
+      } else if (sortKey === 'extension') {
+        cmp = getExt(a.filename).localeCompare(getExt(b.filename));
+      } else {
+        cmp = String(a[sortKey] || '').localeCompare(String(b[sortKey] || ''));
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+    return sorted;
+  }, [allItems, selectedSourceId, extFilter, statusFilter, searchTerm, sortKey, sortDir]);
+
+  const handleSort = (key: TrashSortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'size_bytes' || key === 'trashed_at' ? 'desc' : 'asc');
+    }
+  };
+
+  const toggleSelectFile = (fileId: string) => {
+    setSelectedFileIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (items.length > 0 && items.every((it) => selectedFileIds.has(it.file_id))) {
+      setSelectedFileIds(new Set());
+    } else {
+      setSelectedFileIds(new Set(items.map((it) => it.file_id)));
+    }
+  };
+
+  const renderSortHeader = (label: string, key: TrashSortKey) => {
+    const active = sortKey === key;
+    return (
+      <th
+        onClick={() => handleSort(key)}
+        style={{
+          padding: '10px 10px',
+          cursor: 'pointer',
+          userSelect: 'none',
+          color: active ? '#38bdf8' : '#94a3b8',
+          whiteSpace: 'nowrap'
+        }}
+        title={`Ordina per ${label}`}
+      >
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+          {label}
+          {active && (sortDir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}
+        </span>
+      </th>
+    );
+  };
+
   const sourcesWithTrash = bySource.filter((s) => (s.effective_count || 0) > 0 || (s.effective_bytes || 0) > 0);
   const cleanSources = bySource.filter((s) => (s.effective_count || 0) === 0 && (s.effective_bytes || 0) === 0);
 
@@ -404,18 +513,143 @@ export const TrashView: React.FC = () => {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
           <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#e2e8f0' }}>
-            Dettaglio File nel Cestino ({items.length})
-            {selectedSourceId && (
+            Dettaglio File nel Cestino ({items.length}{items.length !== allItems.length ? ` di ${allItems.length}` : ''})
+          </h3>
+
+          {selectedFileIds.size > 0 && (
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '12px', color: '#38bdf8', fontWeight: 600 }}>
+                {selectedFileIds.size} selezionati
+              </span>
               <button
                 type="button"
-                onClick={() => setSelectedSourceId('')}
-                style={{ marginLeft: '10px', fontSize: '11px', background: '#334155', color: 'white', border: 'none', borderRadius: '5px', padding: '3px 8px', cursor: 'pointer' }}
+                disabled={busyAction !== null}
+                onClick={async () => {
+                  const ids = Array.from(selectedFileIds);
+                  await handleRestoreFiles(ids);
+                  setSelectedFileIds(new Set());
+                }}
+                style={{
+                  background: 'rgba(34, 197, 94, 0.18)',
+                  border: '1px solid rgba(34, 197, 94, 0.45)',
+                  color: '#4ade80',
+                  borderRadius: '6px',
+                  padding: '5px 10px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
               >
-                Rimuovi filtro disco ×
+                Ripristina selezionati
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={async () => {
+                  const ids = Array.from(selectedFileIds);
+                  await handleEmptyTrash({ fileIds: ids, label: `${ids.length} file selezionati` });
+                  setSelectedFileIds(new Set());
+                }}
+                style={{
+                  background: '#e11d48',
+                  border: 'none',
+                  color: 'white',
+                  borderRadius: '6px',
+                  padding: '5px 10px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Elimina selezionati
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Filter Bar for Trashed Files */}
+        {allItems.length > 0 && (
+          <div style={{
+            background: '#1e293b',
+            border: '1px solid #334155',
+            borderRadius: '10px',
+            padding: '10px 12px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '10px',
+            alignItems: 'center'
+          }}>
+            <div style={{ position: 'relative', flex: '1 1 220px' }}>
+              <Search size={14} color="#64748b" style={{ position: 'absolute', left: '10px', top: '9px' }} />
+              <input
+                type="text"
+                placeholder="Cerca per nome file o percorso..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                style={{
+                  width: '100%',
+                  background: '#0f172a',
+                  border: '1px solid #334155',
+                  borderRadius: '7px',
+                  padding: '6px 28px 6px 30px',
+                  color: 'white',
+                  fontSize: '12px'
+                }}
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  style={{ position: 'absolute', right: '8px', top: '7px', background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 0 }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            <select
+              value={selectedSourceId}
+              onChange={(e) => setSelectedSourceId(e.target.value)}
+              style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: '7px', padding: '6px 10px', color: 'white', fontSize: '12px' }}
+            >
+              <option value="">Tutti i dispositivi</option>
+              {bySource.filter((s) => s.count > 0).map((s) => (
+                <option key={s.source_id} value={s.source_id}>{s.source_name} ({s.count})</option>
+              ))}
+            </select>
+
+            <select
+              value={extFilter}
+              onChange={(e) => setExtFilter(e.target.value)}
+              style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: '7px', padding: '6px 10px', color: 'white', fontSize: '12px' }}
+            >
+              <option value="">Tutti i formati</option>
+              {availableExtensions.map((ext) => (
+                <option key={ext} value={ext}>{ext}</option>
+              ))}
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as '' | 'online' | 'offline')}
+              style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: '7px', padding: '6px 10px', color: 'white', fontSize: '12px' }}
+            >
+              <option value="">Tutti gli stati</option>
+              <option value="online">Solo dischi Online</option>
+              <option value="offline">Solo dischi Offline</option>
+            </select>
+
+            {(searchTerm || selectedSourceId || extFilter || statusFilter) && (
+              <button
+                type="button"
+                onClick={() => { setSearchTerm(''); setSelectedSourceId(''); setExtFilter(''); setStatusFilter(''); }}
+                style={{ background: '#334155', border: 'none', color: '#f8fafc', borderRadius: '7px', padding: '6px 10px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+              >
+                Ripristina filtri
               </button>
             )}
-          </h3>
-        </div>
+          </div>
+        )}
 
         {loading && !data ? (
           <div style={{ textAlign: 'center', padding: '50px', color: '#94a3b8' }}>
@@ -432,7 +666,7 @@ export const TrashView: React.FC = () => {
           }}>
             <CheckCircle2 size={40} color="#22c55e" style={{ margin: '0 auto 12px' }} />
             <div style={{ fontSize: '15px', fontWeight: 600, color: '#f8fafc' }}>
-              {cleanSources.length === bySource.length ? 'Tutti i cestini sono vuoti' : 'Nessun file indicizzato nel cestino per questo filtro'}
+              {cleanSources.length === bySource.length ? 'Tutti i cestini sono vuoti' : 'Nessun file trovato per i filtri selezionati'}
             </div>
             <p style={{ fontSize: '12px', marginTop: '6px' }}>
               I file che cestini dalla Libreria o dai Duplicati vengono parcheggiati qui in sicurezza prima dell'eliminazione definitiva.
@@ -443,18 +677,40 @@ export const TrashView: React.FC = () => {
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
               <thead>
                 <tr style={{ background: '#0f172a', borderBottom: '1px solid #334155', color: '#94a3b8', fontSize: '11px', textTransform: 'uppercase' }}>
-                  <th style={{ padding: '10px 12px' }}>File</th>
-                  <th style={{ padding: '10px 10px' }}>Dispositivo</th>
-                  <th style={{ padding: '10px 10px' }}>Percorso Originale</th>
-                  <th style={{ padding: '10px 10px' }}>Dimensione</th>
-                  <th style={{ padding: '10px 10px' }}>Data Cestino</th>
+                  <th style={{ padding: '10px 12px', width: '34px' }}>
+                    <button
+                      type="button"
+                      onClick={toggleSelectAllVisible}
+                      style={{ background: 'transparent', border: 'none', color: items.length > 0 && items.every((it) => selectedFileIds.has(it.file_id)) ? '#38bdf8' : '#64748b', cursor: 'pointer', display: 'flex', padding: 0 }}
+                      title="Seleziona / deseleziona tutti"
+                    >
+                      {items.length > 0 && items.every((it) => selectedFileIds.has(it.file_id)) ? <CheckSquare size={15} /> : <Square size={15} />}
+                    </button>
+                  </th>
+                  {renderSortHeader('File', 'filename')}
+                  {renderSortHeader('Formato', 'extension')}
+                  {renderSortHeader('Dispositivo', 'source_name')}
+                  {renderSortHeader('Percorso Originale', 'original_relative_path')}
+                  {renderSortHeader('Dimensione', 'size_bytes')}
+                  {renderSortHeader('Data Cestino', 'trashed_at')}
                   <th style={{ padding: '10px 12px', textAlign: 'right' }}>Azioni</th>
                 </tr>
               </thead>
               <tbody>
-                {items.map((item) => (
-                  <tr key={item.file_id} style={{ borderBottom: '1px solid #1e293b' }}>
+                {items.map((item) => {
+                  const isChecked = selectedFileIds.has(item.file_id);
+                  return (
+                  <tr key={item.file_id} style={{ borderBottom: '1px solid #1e293b', background: isChecked ? 'rgba(2, 132, 199, 0.14)' : 'transparent' }}>
                     <td style={{ padding: '8px 12px' }}>
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectFile(item.file_id)}
+                        style={{ background: 'transparent', border: 'none', color: isChecked ? '#38bdf8' : '#64748b', cursor: 'pointer', display: 'flex', padding: 0 }}
+                      >
+                        {isChecked ? <CheckSquare size={15} /> : <Square size={15} />}
+                      </button>
+                    </td>
+                    <td style={{ padding: '8px 10px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                         {item.has_thumbnail ? (
                           <img
@@ -469,6 +725,9 @@ export const TrashView: React.FC = () => {
                         )}
                         <span style={{ fontWeight: 600, color: '#f8fafc' }}>{item.filename}</span>
                       </div>
+                    </td>
+                    <td style={{ padding: '8px 10px', color: '#94a3b8', fontSize: '11px', fontWeight: 600 }}>
+                      {getExt(item.filename)}
                     </td>
                     <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
                       <span style={{ color: item.is_source_online ? '#38bdf8' : '#94a3b8', fontWeight: 600, fontSize: '12px' }}>
@@ -523,7 +782,8 @@ export const TrashView: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
