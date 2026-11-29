@@ -402,14 +402,61 @@ def trash_similar_media(
     }
 
 
+def _scan_physical_trash_folder(root_path: str) -> Tuple[int, int]:
+    """Counts physical files and total bytes inside {root_path}/.pmm_trash/files."""
+    files_dir = os.path.join(root_path, ".pmm_trash", "files")
+    if not os.path.isdir(files_dir):
+        return 0, 0
+    total_count = 0
+    total_bytes = 0
+    try:
+        for dirpath, _, filenames in os.walk(files_dir):
+            for fname in filenames:
+                if fname.startswith("._"):
+                    continue
+                fp = os.path.join(dirpath, fname)
+                try:
+                    total_bytes += os.path.getsize(fp)
+                    total_count += 1
+                except OSError:
+                    pass
+    except Exception:
+        pass
+    return total_count, total_bytes
+
+
 def list_trashed_files(
     db: Session,
     user_id: str,
     source_id: Optional[str] = None
 ) -> Dict[str, Any]:
     """
-    Lists all files currently in .pmm_trash with availability_status == 'trashed'.
+    Lists all files currently in .pmm_trash with availability_status == 'trashed',
+    plus physical .pmm_trash disk usage per storage device.
     """
+    user_sources_query = db.query(Source).filter(Source.user_id == user_id)
+    if source_id:
+        get_source_by_id(db, user_id, source_id)
+        user_sources_query = user_sources_query.filter(Source.id == source_id)
+    user_sources = user_sources_query.all()
+
+    by_source_map: Dict[str, Dict[str, Any]] = {}
+    for s in user_sources:
+        is_online = bool(s.root_path and os.path.isdir(s.root_path))
+        disk_count, disk_bytes = _scan_physical_trash_folder(s.root_path) if is_online and s.root_path else (0, 0)
+        by_source_map[s.id] = {
+            "source_id": s.id,
+            "source_name": s.name,
+            "source_type": s.source_type,
+            "root_path": s.root_path,
+            "trash_folder_path": os.path.join(s.root_path, ".pmm_trash") if s.root_path else None,
+            "is_online": is_online,
+            "count": 0,
+            "bytes": 0,
+            "disk_count": disk_count,
+            "disk_bytes": disk_bytes
+        }
+
     query = db.query(File, Source, Media)\
               .join(Source, File.source_id == Source.id)\
               .join(Media, File.media_id == Media.id)\
@@ -419,32 +466,21 @@ def list_trashed_files(
               )
 
     if source_id:
-        get_source_by_id(db, user_id, source_id)
         query = query.filter(File.source_id == source_id)
 
     rows = query.order_by(desc(File.trashed_at)).all()
 
     media_ids = [m.id for f, s, m in rows]
-    thumbs = db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(media_ids)).all()
+    thumbs = db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(media_ids)).all() if media_ids else []
     thumb_set = {t[0] for t in thumbs}
 
-    by_source_map: Dict[str, Dict[str, Any]] = {}
     items = []
 
     for f, s, m in rows:
         is_online = bool(s.root_path and os.path.isdir(s.root_path))
-        if s.id not in by_source_map:
-            by_source_map[s.id] = {
-                "source_id": s.id,
-                "source_name": s.name,
-                "root_path": s.root_path,
-                "trash_folder_path": os.path.join(s.root_path, ".pmm_trash") if s.root_path else None,
-                "is_online": is_online,
-                "count": 0,
-                "bytes": 0
-            }
-        by_source_map[s.id]["count"] += 1
-        by_source_map[s.id]["bytes"] += (f.size_bytes or 0)
+        if s.id in by_source_map:
+            by_source_map[s.id]["count"] += 1
+            by_source_map[s.id]["bytes"] += (f.size_bytes or 0)
 
         items.append({
             "file_id": f.id,
@@ -461,10 +497,25 @@ def list_trashed_files(
             "has_thumbnail": m.id in thumb_set
         })
 
+    # Compute effective space (max of DB tracked bytes vs physical disk bytes per source)
+    for src_entry in by_source_map.values():
+        src_entry["effective_count"] = max(src_entry["count"], src_entry["disk_count"])
+        src_entry["effective_bytes"] = max(src_entry["bytes"], src_entry["disk_bytes"])
+
+    by_source_list = sorted(
+        by_source_map.values(),
+        key=lambda x: (-x["effective_bytes"], x["source_name"].lower())
+    )
+
+    total_effective_bytes = sum(x["effective_bytes"] for x in by_source_list)
+    total_effective_count = sum(x["effective_count"] for x in by_source_list)
+
     return {
         "total_count": len(items),
         "total_bytes": sum(x["size_bytes"] for x in items),
-        "by_source": list(by_source_map.values()),
+        "total_effective_count": total_effective_count,
+        "total_effective_bytes": total_effective_bytes,
+        "by_source": by_source_list,
         "items": items
     }
 
@@ -615,8 +666,6 @@ def empty_trash(
         query = query.filter(File.id.in_(file_ids))
 
     rows = query.all()
-    if not rows:
-        return {"deleted_files_count": 0, "freed_bytes": 0, "deleted_media_count": 0, "errors": []}
 
     deleted_files_count = 0
     freed_bytes = 0
@@ -675,6 +724,24 @@ def empty_trash(
                 "filename": f_obj.filename,
                 "error": f"Errore durante l'eliminazione definitiva: {str(e)}"
             })
+
+    # When emptying whole trash (no file_ids filter), also purge any residual unindexed files inside .pmm_trash/files
+    if not file_ids:
+        src_query = db.query(Source).filter(Source.user_id == user_id)
+        if source_id:
+            src_query = src_query.filter(Source.id == source_id)
+        for s in src_query.all():
+            if s.root_path and os.path.isdir(s.root_path):
+                files_dir = os.path.join(s.root_path, ".pmm_trash", "files")
+                if os.path.isdir(files_dir):
+                    extra_cnt, extra_bytes = _scan_physical_trash_folder(s.root_path)
+                    try:
+                        shutil.rmtree(files_dir)
+                        os.makedirs(files_dir, exist_ok=True)
+                        deleted_files_count += extra_cnt
+                        freed_bytes += extra_bytes
+                    except Exception as e:
+                        errors.append({"filename": ".pmm_trash/files", "error": str(e)})
 
     db.flush()
     deleted_media_count = cleanup_orphan_media_ids(db, affected_media_ids)

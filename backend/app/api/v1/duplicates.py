@@ -233,3 +233,40 @@ def empty_trash_endpoint(
         source_id=payload.source_id if payload else None,
         file_ids=payload.file_ids if payload else None
     )
+
+@router.post("/trash/reveal")
+def reveal_trash_folder_endpoint(
+    source_id: str = Query(..., description="ID della fonte di cui aprire la cartella .pmm_trash"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    import os
+    import platform
+    import subprocess
+    from fastapi import HTTPException, status
+    from app.services.source_service import get_source_by_id
+
+    src = get_source_by_id(db, current_user.id, source_id)
+    if not src.root_path or not os.path.isdir(src.root_path):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Il disco '{src.name}' è offline o non raggiungibile."
+        )
+    trash_dir = os.path.join(src.root_path, ".pmm_trash")
+    if not os.path.isdir(trash_dir):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Nessuna cartella .pmm_trash presente su '{src.name}'."
+        )
+    try:
+        sys_name = platform.system()
+        if sys_name == "Darwin":
+            subprocess.Popen(["open", trash_dir])
+        elif sys_name == "Windows":
+            os.startfile(trash_dir)
+        else:
+            subprocess.Popen(["xdg-open", trash_dir])
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Impossibile aprire la cartella nel Finder: {e}")
+
+    return {"status": "ok", "path": trash_dir}

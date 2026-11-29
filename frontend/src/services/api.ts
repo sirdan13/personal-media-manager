@@ -619,6 +619,12 @@ export class ApiClient {
     });
   }
 
+  public static async revealTrashFolder(sourceId: string) {
+    return this.request<{ status: string; path: string }>(`/duplicates/trash/reveal?source_id=${encodeURIComponent(sourceId)}`, {
+      method: 'POST'
+    });
+  }
+
   public static getDuplicateExportUrl(
     format: 'csv' | 'json',
     preferredSourceId?: string,
