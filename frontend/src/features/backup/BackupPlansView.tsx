@@ -70,7 +70,7 @@ export const BackupPlansView: React.FC = () => {
     } finally {
       setLoadingPlans(false);
     }
-  }, [selectedPlanId, toast]);
+  }, [selectedPlanId]);
 
   const loadDetail = useCallback(async () => {
     if (!selectedPlanId) {
@@ -92,11 +92,16 @@ export const BackupPlansView: React.FC = () => {
       setDetail(res);
       setPlans((prev) => prev.map((p) => (p.id === res.plan.id ? res.plan : p)));
     } catch (err) {
-      toast.error((err as Error).message || 'Errore nel caricamento del dettaglio piano');
+      const msg = (err as Error).message || 'Errore nel caricamento del dettaglio piano';
+      toast.error(msg);
+      if (msg.toLowerCase().includes('non trovato')) {
+        setSelectedPlanId(null);
+        setDetail(null);
+      }
     } finally {
       setLoadingDetail(false);
     }
-  }, [selectedPlanId, itemFilter, offset, toast]);
+  }, [selectedPlanId, itemFilter, offset]);
 
   useEffect(() => {
     loadPlans(false);
@@ -104,7 +109,7 @@ export const BackupPlansView: React.FC = () => {
 
   useEffect(() => {
     loadDetail();
-  }, [loadDetail]);
+  }, [selectedPlanId, itemFilter, offset]);
 
   const handleExecuteAllReady = async () => {
     if (!detail) return;
@@ -168,6 +173,10 @@ export const BackupPlansView: React.FC = () => {
     }
     try {
       await ApiClient.deleteBackupPlan(plan.id);
+      if (plan.id === selectedPlanId) {
+        setSelectedPlanId(null);
+        setDetail(null);
+      }
       toast.success(`Piano "${plan.name}" eliminato.`);
       await loadPlans(false);
     } catch (err) {
