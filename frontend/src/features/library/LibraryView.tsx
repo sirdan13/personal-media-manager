@@ -112,6 +112,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [timelineBuckets, setTimelineBuckets] = useState<any[]>([]);
 
   const [selectedSource, setSelectedSource] = useState<string>('');
+  const [excludeSourceId, setExcludeSourceId] = useState<string>('');
   const [selectedFolder, setSelectedFolder] = useState<string>('');
   const [sourceFolders, setSourceFolders] = useState<Array<{ folder: string; file_count: number }>>([]);
   const [selectedAlbum, setSelectedAlbum] = useState<string>('');
@@ -317,6 +318,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         const { items, totalCount: count } = await ApiClient.getMediaWithTotal({
           mediaType: mediaType || undefined,
           sourceId: selectedSource || undefined,
+          excludeSourceId: excludeSourceId || undefined,
           folder: selectedFolder || undefined,
           search: debouncedSearch.trim() || undefined,
           albumId: selectedAlbum || undefined,
@@ -360,7 +362,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     fetchMedia();
     return () => controller.abort();
-  }, [mediaType, selectedSource, selectedFolder, debouncedSearch, selectedAlbum, selectedTag, selectedMonthKey, onlyFavorites, protectionStatus, cameraMake, cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos, geoFilter, sortBy, offset, effectiveLimit, reloadTick]);
+  }, [mediaType, selectedSource, excludeSourceId, selectedFolder, debouncedSearch, selectedAlbum, selectedTag, selectedMonthKey, onlyFavorites, protectionStatus, cameraMake, cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos, geoFilter, sortBy, offset, effectiveLimit, reloadTick]);
 
   const handleFilterChange = () => {
     setOffset(0);
@@ -1574,7 +1576,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
           {/* Advanced Filters Modal Button */}
           {(() => {
-            const advCount = [cameraMake, cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos ? '1' : ''].filter(Boolean).length;
+            const advCount = [cameraMake, cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos ? '1' : '', excludeSourceId].filter(Boolean).length;
             return (
               <button
                 type="button"
@@ -1614,8 +1616,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       </div>
 
       {/* Active Advanced Filter Chips */}
-      {(cameraMake || cameraModel || lensModel || extensionFilter || dateFrom || dateTo || hasGps || onlyLivePhotos || selectedFolder) && (
+      {(cameraMake || cameraModel || lensModel || extensionFilter || dateFrom || dateTo || hasGps || onlyLivePhotos || selectedFolder || excludeSourceId) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+          {excludeSourceId && (
+            <span style={{ fontSize: '11px', background: 'rgba(244, 63, 94, 0.16)', border: '1px solid rgba(244, 63, 94, 0.45)', color: '#fda4af', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <HardDrive size={12} /> Non presente in: <strong>{sources.find((s) => s.id === excludeSourceId)?.name || excludeSourceId}</strong>
+              <button type="button" onClick={() => { setExcludeSourceId(''); handleFilterChange(); }} style={{ background: 'transparent', border: 'none', color: '#fda4af', cursor: 'pointer', padding: 0, display: 'inline-flex' }}><X size={12} /></button>
+            </span>
+          )}
           {cameraMake && (
             <span style={{ fontSize: '11px', background: 'rgba(168, 85, 247, 0.16)', border: '1px solid rgba(168, 85, 247, 0.45)', color: '#e9d5ff', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
               <Camera size={12} /> Produttore: <strong>{cameraMake}</strong>
@@ -2645,7 +2653,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 />
               </div>
 
-              {/* GPS */}
+              {/* Coordinate GPS */}
               <div>
                 <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#94a3b8', marginBottom: '6px' }}>
                   Coordinate GPS
@@ -2658,6 +2666,25 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   <option value="">Tutti (con e senza GPS)</option>
                   <option value="yes">Solo con posizione GPS</option>
                   <option value="no">Solo senza GPS</option>
+                </select>
+              </div>
+
+              {/* Non presente in (escludi disco) */}
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#fda4af', marginBottom: '6px' }}>
+                  Non presente in (escludi disco)
+                </label>
+                <select
+                  value={excludeSourceId}
+                  onChange={(e) => { setExcludeSourceId(e.target.value); handleFilterChange(); }}
+                  style={{ width: '100%', background: '#0f172a', border: excludeSourceId ? '1px solid #f43f5e' : '1px solid #334155', borderRadius: '8px', padding: '8px 10px', color: 'white', fontSize: '13px' }}
+                >
+                  <option value="">Nessun disco escluso</option>
+                  {sources.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.status === 'offline' ? 'Offline' : 'Online'})
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -2688,6 +2715,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   setHasGps('');
                   setOnlyLivePhotos(false);
                   setSelectedFolder('');
+                  setExcludeSourceId('');
                   handleFilterChange();
                 }}
                 style={{

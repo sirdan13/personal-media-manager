@@ -28,6 +28,7 @@ router = APIRouter(prefix="/media", tags=["Libreria Media"])
 def get_media_list(
     media_type: Optional[str] = Query(None, description="Filtro per image o video"),
     source_id: Optional[str] = Query(None, description="Filtro per fonte specifica"),
+    exclude_source_id: Optional[str] = Query(None, description="Escludi media già presenti su questa fonte"),
     folder: Optional[str] = Query(None, description="Filtro per cartella specifica"),
     search: Optional[str] = Query(None, description="Ricerca stile Apple (nome, fotocamera, modello, lente, cartella, tag, anno)"),
     album_id: Optional[str] = Query(None, description="Filtro per album"),
@@ -58,6 +59,7 @@ def get_media_list(
         db, current_user.id,
         media_type=media_type,
         source_id=source_id,
+        exclude_source_id=exclude_source_id,
         folder=folder,
         search=search,
         album_id=album_id,

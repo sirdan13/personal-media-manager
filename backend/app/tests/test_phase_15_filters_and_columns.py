@@ -92,3 +92,21 @@ def test_filter_options_and_rich_columns(client, auth_headers, tmp_path):
     assert nikon_items[0]["primary_filename"] == "DSC_9001.NEF"
     assert nikon_items[0]["camera_make"] == "NIKON CORPORATION"
     assert nikon_items[0]["iso"] == 800
+
+    # 4. Filter by exclude_source_id ("Non presente in")
+    disk2 = tmp_path / "disk_backup"
+    disk2.mkdir()
+    src2_id = client.post("/api/v1/sources", headers=auth_headers, json={
+        "name": "Toshiba", "source_type": "external_drive", "root_path": str(disk2), "role": "backup"
+    }).json()["id"]
+
+    # Put APPLE_IPHONE_SHOT on Toshiba as well, leaving NIKON_RAW_SHOT only on MacBook
+    _ingest_with_exif(
+        client, auth_headers, src2_id,
+        "IMG_1001.HEIC", "Backup/IMG_1001.HEIC", "heic", b"APPLE_IPHONE_SHOT",
+        {"make": "Apple", "model": "iPhone 15 Pro Max"}
+    )
+
+    not_on_toshiba = client.get(f"/api/v1/media?exclude_source_id={src2_id}", headers=auth_headers).json()
+    assert len(not_on_toshiba) == 1
+    assert not_on_toshiba[0]["primary_filename"] == "DSC_9001.NEF"

@@ -58,6 +58,7 @@ def list_user_media(
     user_id: str,
     media_type: Optional[str] = None,
     source_id: Optional[str] = None,
+    exclude_source_id: Optional[str] = None,
     folder: Optional[str] = None,
     search: Optional[str] = None,
     album_id: Optional[str] = None,
@@ -126,6 +127,16 @@ def list_user_media(
 
     if source_id:
         query = query.filter(File.source_id == source_id)
+
+    if exclude_source_id:
+        from sqlalchemy.orm import aliased
+        FileExcl = aliased(File)
+        excl_exists = exists().where(
+            FileExcl.media_id == Media.id,
+            FileExcl.source_id == exclude_source_id,
+            FileExcl.availability_status.notin_(INACTIVE_FILE_STATUSES)
+        )
+        query = query.filter(~excl_exists)
 
     if folder:
         if folder == "(Radice)":
