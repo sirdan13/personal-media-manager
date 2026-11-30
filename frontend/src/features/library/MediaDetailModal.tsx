@@ -22,7 +22,8 @@ import {
   AlertTriangle,
   ShieldAlert,
   Copy,
-  Check
+  Check,
+  Trash2
 } from 'lucide-react';
 
 interface MediaDetailModalProps {
@@ -63,6 +64,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
 
   // Finder reveal state
   const [revealingFileId, setRevealingFileId] = useState<string | null>(null);
+  const [trashingFileId, setTrashingFileId] = useState<string | null>(null);
   const [isRevealingPrimary, setIsRevealingPrimary] = useState<boolean>(false);
   const [copiedSha, setCopiedSha] = useState<boolean>(false);
   const [copiedPathId, setCopiedPathId] = useState<string | null>(null);
@@ -76,6 +78,43 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
       toast.error((err as Error).message || 'Impossibile aprire nel Finder');
     } finally {
       setRevealingFileId(null);
+    }
+  };
+
+  const handleTrashSingleFile = async (f: any) => {
+    if (!data) return;
+    const activeFiles = (data.files || []).filter(
+      (x: any) => x.availability_status !== 'missing' && x.availability_status !== 'trashed'
+    );
+    const isLastCopy = activeFiles.length <= 1;
+    const msg = isLastCopy
+      ? `ATTENZIONE: "${f.filename}" su "${f.source_name}" è l'UNICA copia attiva di questo media.\n\nSpostarla nel cestino (.pmm_trash)?`
+      : `Spostare questa copia ("${f.filename}" su "${f.source_name}") nel cestino .pmm_trash?\n\nResteranno comunque ${activeFiles.length - 1} altre copie attive.`;
+
+    if (!window.confirm(msg)) return;
+
+    try {
+      setTrashingFileId(f.id);
+      if (isLastCopy) {
+        const res = await ApiClient.batchTrashMedia([data.id], f.source_id);
+        if (res.errors && res.errors.length > 0) {
+          throw new Error(res.errors[0].error || 'Errore durante lo spostamento nel cestino');
+        }
+        toast.success(`"${f.filename}" spostato nel cestino .pmm_trash`);
+        onClose();
+      } else {
+        const res = await ApiClient.trashDuplicateFiles([f.id]);
+        if (res.errors && res.errors.length > 0) {
+          throw new Error(res.errors[0].error || 'Errore durante lo spostamento nel cestino');
+        }
+        toast.success(`Copia su "${f.source_name}" spostata nel cestino .pmm_trash`);
+        const refreshed = await ApiClient.getMediaDetail(data.id);
+        setData(refreshed);
+      }
+    } catch (err) {
+      toast.error((err as Error).message || 'Impossibile spostare nel cestino');
+    } finally {
+      setTrashingFileId(null);
     }
   };
 
@@ -286,10 +325,10 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
         background: '#1e293b',
         border: '1px solid #334155',
         borderRadius: '16px',
-        width: '92vw',
-        maxWidth: '1060px',
-        height: '84vh',
-        maxHeight: '820px',
+        width: '94vw',
+        maxWidth: '1240px',
+        height: '86vh',
+        maxHeight: '860px',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -301,13 +340,14 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
           justifyContent: 'space-between',
           alignItems: 'center',
           padding: '14px 20px',
-          borderBottom: '1px solid #334155'
+          borderBottom: '1px solid #334155',
+          gap: '12px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
             <h3 style={{ fontSize: '16px', fontWeight: 'bold', color: '#f8fafc', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {primaryFile?.filename || 'Dettaglio Media'}
             </h3>
-            {data?.protection_status === 'protected' && (
+            {data && (data.distinct_sources_count || 0) >= 2 && (
               <span style={{
                 fontSize: '11px',
                 fontWeight: 600,
@@ -323,6 +363,42 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
               }}>
                 <ShieldCheck size={12} />
                 Protetto ({data.distinct_sources_count} dischi)
+              </span>
+            )}
+            {data && data.distinct_sources_count === 1 && data.protection_status !== 'missing' && (
+              <span style={{
+                fontSize: '11px',
+                fontWeight: 600,
+                padding: '2px 8px',
+                borderRadius: '6px',
+                background: 'rgba(244, 63, 94, 0.15)',
+                color: '#f43f5e',
+                border: '1px solid rgba(244, 63, 94, 0.3)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                flexShrink: 0
+              }}>
+                <ShieldAlert size={12} />
+                1 solo disco
+              </span>
+            )}
+            {data?.protection_status === 'missing' && (
+              <span style={{
+                fontSize: '11px',
+                fontWeight: 600,
+                padding: '2px 8px',
+                borderRadius: '6px',
+                background: 'rgba(244, 63, 94, 0.2)',
+                color: '#fda4af',
+                border: '1px solid rgba(244, 63, 94, 0.4)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                flexShrink: 0
+              }}>
+                <AlertTriangle size={12} />
+                Mancante su disco
               </span>
             )}
             {data?.protection_status === 'intra_source_duplicate' && (
@@ -341,24 +417,6 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
               }}>
                 <AlertTriangle size={12} />
                 Doppione stesso disco
-              </span>
-            )}
-            {data?.protection_status === 'unprotected' && (
-              <span style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                padding: '2px 8px',
-                borderRadius: '6px',
-                background: 'rgba(244, 63, 94, 0.15)',
-                color: '#f43f5e',
-                border: '1px solid rgba(244, 63, 94, 0.3)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                flexShrink: 0
-              }}>
-                <ShieldAlert size={12} />
-                1 solo disco
               </span>
             )}
           </div>
@@ -729,12 +787,12 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
 
           {/* Right Information Pane */}
           <div className="modal-pane-right" style={{
-            width: '360px',
-            minWidth: '320px',
+            width: '440px',
+            minWidth: '380px',
             flexShrink: 0,
             height: '100%',
             overflowY: 'auto',
-            padding: '18px 20px',
+            padding: '18px 22px',
             display: 'flex',
             flexDirection: 'column',
             gap: '14px',
@@ -956,6 +1014,35 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                               >
                                 <FolderOpen size={12} />
                                 {revealingFileId === f.id ? 'Apertura...' : 'Mostra nel Finder'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isOffline || isMissing || f.availability_status === 'trashed' || trashingFileId === f.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleTrashSingleFile(f);
+                                }}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  padding: '4px 7px',
+                                  borderRadius: '4px',
+                                  background: isOffline || isMissing || f.availability_status === 'trashed' ? '#1e293b' : 'rgba(244, 63, 94, 0.14)',
+                                  border: '1px solid ' + (isOffline || isMissing || f.availability_status === 'trashed' ? '#334155' : 'rgba(244, 63, 94, 0.45)'),
+                                  color: isOffline || isMissing || f.availability_status === 'trashed' ? '#64748b' : '#f43f5e',
+                                  cursor: isOffline || isMissing || f.availability_status === 'trashed' ? 'not-allowed' : 'pointer',
+                                  opacity: isOffline || isMissing || f.availability_status === 'trashed' ? 0.55 : 1
+                                }}
+                                title={
+                                  isOffline
+                                    ? 'Disco offline: collegalo per spostare nel cestino'
+                                    : f.availability_status === 'trashed'
+                                      ? 'Già nel cestino'
+                                      : 'Sposta questa versione nel cestino (.pmm_trash)'
+                                }
+                              >
+                                <Trash2 size={12} />
                               </button>
                             </div>
                           </div>
