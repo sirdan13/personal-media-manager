@@ -24,9 +24,14 @@ class BackupPlanCreateRequest(BaseModel):
 
 class BackupPlanUpdateRequest(BaseModel):
     name: Optional[str] = None
+    target_source_id: Optional[str] = None
     target_subfolder: Optional[str] = None
     path_strategy: Optional[str] = None
     path_pattern: Optional[str] = None
+
+
+class BackupPlanRemoveBatchRequest(BaseModel):
+    item_ids: List[str]
 
 
 class BackupPlanSuggestPathRequest(BaseModel):
@@ -107,9 +112,28 @@ def update_plan(
             user_id=current_user.id,
             plan_id=plan_id,
             name=payload.name,
+            target_source_id=payload.target_source_id,
             target_subfolder=payload.target_subfolder,
             path_strategy=payload.path_strategy,
             path_pattern=payload.path_pattern,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/{plan_id}/items/remove-batch")
+def remove_plan_items_batch(
+    plan_id: str,
+    payload: BackupPlanRemoveBatchRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return backup_plan_service.remove_items_from_backup_plan(
+            db=db,
+            user_id=current_user.id,
+            plan_id=plan_id,
+            item_ids=payload.item_ids,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

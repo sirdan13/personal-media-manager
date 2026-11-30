@@ -50,6 +50,8 @@ def _resolve_media_ids_from_filters(
         camera_model=filter_params.get("camera_model"),
         lens_model=filter_params.get("lens_model"),
         extension=filter_params.get("extension"),
+        min_size_mb=filter_params.get("min_size_mb"),
+        max_size_mb=filter_params.get("max_size_mb"),
         date_from=filter_params.get("date_from"),
         date_to=filter_params.get("date_to"),
         has_gps=filter_params.get("has_gps"),
@@ -634,6 +636,7 @@ def update_backup_plan(
     user_id: str,
     plan_id: str,
     name: Optional[str] = None,
+    target_source_id: Optional[str] = None,
     target_subfolder: Optional[str] = None,
     path_strategy: Optional[str] = None,
     path_pattern: Optional[str] = None,
@@ -648,6 +651,20 @@ def update_backup_plan(
 
     if name is not None and name.strip():
         plan.name = name.strip()
+    if target_source_id is not None and target_source_id != plan.target_source_id:
+        new_src = (
+            db.query(Source)
+            .filter(Source.id == target_source_id, Source.user_id == user_id)
+            .first()
+        )
+        if not new_src:
+            raise ValueError("Disco di destinazione non trovato.")
+        plan.target_source_id = new_src.id
+        # Reset item statuses so reconciliation re-evaluates against the new target disk
+        db.query(BackupPlanItem).filter(BackupPlanItem.plan_id == plan.id).update(
+            {"status": "pending", "copied_at": None, "error_message": None},
+            synchronize_session=False,
+        )
     if target_subfolder is not None:
         plan.target_subfolder = target_subfolder.strip()
     if path_strategy is not None and path_strategy in ("mirror_source", "pattern"):
@@ -660,6 +677,34 @@ def update_backup_plan(
     db.refresh(plan)
     summaries, _, _, _, _, _ = _reconcile_and_summarize_plans(db, user_id, [plan])
     return summaries[0]
+
+
+def remove_items_from_backup_plan(
+    db: Session,
+    user_id: str,
+    plan_id: str,
+    item_ids: List[str],
+) -> Dict[str, Any]:
+    plan = (
+        db.query(BackupPlan)
+        .filter(BackupPlan.id == plan_id, BackupPlan.user_id == user_id)
+        .first()
+    )
+    if not plan:
+        raise ValueError("Piano di backup non trovato.")
+    clean_ids = [i for i in dict.fromkeys(item_ids or []) if i]
+    if not clean_ids:
+        return {"deleted_count": 0}
+    deleted = 0
+    for chunk in _chunked(clean_ids):
+        deleted += (
+            db.query(BackupPlanItem)
+            .filter(BackupPlanItem.plan_id == plan.id, BackupPlanItem.id.in_(chunk))
+            .delete(synchronize_session=False)
+        )
+    plan.updated_at = _utc_now()
+    db.commit()
+    return {"deleted_count": deleted}
 
 
 _RE_YYYY_MM = re.compile(r"^((?:19|20)\d{2})-(0[1-9]|1[0-2])$")
@@ -815,6 +860,8 @@ def suggest_destination_convention(
             camera_model=filter_params.get("camera_model"),
             lens_model=filter_params.get("lens_model"),
             extension=filter_params.get("extension"),
+            min_size_mb=filter_params.get("min_size_mb"),
+            max_size_mb=filter_params.get("max_size_mb"),
             date_from=filter_params.get("date_from"),
             date_to=filter_params.get("date_to"),
             has_gps=filter_params.get("has_gps"),

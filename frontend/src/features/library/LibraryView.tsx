@@ -127,6 +127,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [cameraModel, setCameraModel] = useState<string>('');
   const [lensModel, setLensModel] = useState<string>('');
   const [extensionFilter, setExtensionFilter] = useState<string>('');
+  const [minSizeMb, setMinSizeMb] = useState<string>('');
+  const [maxSizeMb, setMaxSizeMb] = useState<string>('');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [hasGps, setHasGps] = useState<'' | 'yes' | 'no'>('');
@@ -164,6 +166,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     camera_model: cameraModel || undefined,
     lens_model: lensModel || undefined,
     extension: extensionFilter || undefined,
+    min_size_mb: minSizeMb !== '' && !Number.isNaN(Number(minSizeMb)) ? Number(minSizeMb) : undefined,
+    max_size_mb: maxSizeMb !== '' && !Number.isNaN(Number(maxSizeMb)) ? Number(maxSizeMb) : undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
     has_gps: hasGps || undefined,
@@ -460,6 +464,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           cameraModel: cameraModel || undefined,
           lensModel: lensModel || undefined,
           extension: extensionFilter || undefined,
+          minSizeMb: minSizeMb !== '' && !Number.isNaN(Number(minSizeMb)) ? Number(minSizeMb) : undefined,
+          maxSizeMb: maxSizeMb !== '' && !Number.isNaN(Number(maxSizeMb)) ? Number(maxSizeMb) : undefined,
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
           hasGps: hasGps === 'yes' ? true : (hasGps === 'no' ? false : undefined),
@@ -493,7 +499,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     fetchMedia();
     return () => controller.abort();
-  }, [mediaType, selectedSource, excludeSourceId, selectedFolder, debouncedSearch, selectedAlbum, selectedTag, selectedMonthKey, onlyFavorites, protectionStatus, cameraMakes, cameraMakeMode, cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos, geoFilter, sortBy, offset, effectiveLimit, reloadTick]);
+  }, [mediaType, selectedSource, excludeSourceId, selectedFolder, debouncedSearch, selectedAlbum, selectedTag, selectedMonthKey, onlyFavorites, protectionStatus, cameraMakes, cameraMakeMode, cameraModel, lensModel, extensionFilter, minSizeMb, maxSizeMb, dateFrom, dateTo, hasGps, onlyLivePhotos, geoFilter, sortBy, offset, effectiveLimit, reloadTick]);
 
   const handleFilterChange = () => {
     setOffset(0);
@@ -1707,7 +1713,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
           {/* Advanced Filters Modal Button */}
           {(() => {
-            const advCount = [cameraMakes.length > 0 ? '1' : '', cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos ? '1' : '', excludeSourceId].filter(Boolean).length;
+            const advCount = [cameraMakes.length > 0 ? '1' : '', cameraModel, lensModel, extensionFilter, minSizeMb, maxSizeMb, dateFrom, dateTo, hasGps, onlyLivePhotos ? '1' : '', excludeSourceId].filter(Boolean).length;
             return (
               <button
                 type="button"
@@ -1771,12 +1777,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       </div>
 
       {/* Active Advanced Filter Chips */}
-      {(cameraMakes.length > 0 || cameraModel || lensModel || extensionFilter || dateFrom || dateTo || hasGps || onlyLivePhotos || selectedFolder || excludeSourceId) && (
+      {(cameraMakes.length > 0 || cameraModel || lensModel || extensionFilter || minSizeMb || maxSizeMb || dateFrom || dateTo || hasGps || onlyLivePhotos || selectedFolder || excludeSourceId) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
           {excludeSourceId && (
             <span style={{ fontSize: '11px', background: 'rgba(244, 63, 94, 0.16)', border: '1px solid rgba(244, 63, 94, 0.45)', color: '#fda4af', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
               <HardDrive size={12} /> Non presente in: <strong>{sources.find((s) => s.id === excludeSourceId)?.name || excludeSourceId}</strong>
               <button type="button" onClick={() => { setExcludeSourceId(''); handleFilterChange(); }} style={{ background: 'transparent', border: 'none', color: '#fda4af', cursor: 'pointer', padding: 0, display: 'inline-flex' }}><X size={12} /></button>
+            </span>
+          )}
+          {(minSizeMb || maxSizeMb) && (
+            <span style={{ fontSize: '11px', background: 'rgba(56, 189, 248, 0.16)', border: '1px solid rgba(56, 189, 248, 0.45)', color: '#bae6fd', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              Dim: <strong>{minSizeMb ? `≥ ${minSizeMb} MB` : ''}{minSizeMb && maxSizeMb ? ' · ' : ''}{maxSizeMb ? `≤ ${maxSizeMb} MB` : ''}</strong>
+              <button type="button" onClick={() => { setMinSizeMb(''); setMaxSizeMb(''); handleFilterChange(); }} style={{ background: 'transparent', border: 'none', color: '#bae6fd', cursor: 'pointer', padding: 0, display: 'inline-flex' }}><X size={12} /></button>
             </span>
           )}
           {cameraMakes.length > 0 && (
@@ -2928,6 +2940,59 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 </select>
               </div>
 
+              {/* Dimensione File (MB) */}
+              <div>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#94a3b8', marginBottom: '6px' }}>
+                  Dimensione File (MB)
+                </label>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={minSizeMb}
+                    onChange={(e) => { setMinSizeMb(e.target.value); handleFilterChange(); }}
+                    placeholder="Min MB"
+                    style={{ width: '100%', background: '#0f172a', border: '1px solid #334155', borderRadius: '8px', padding: '7px 8px', color: 'white', fontSize: '12px' }}
+                  />
+                  <span style={{ color: '#64748b', fontSize: '12px' }}>–</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    value={maxSizeMb}
+                    onChange={(e) => { setMaxSizeMb(e.target.value); handleFilterChange(); }}
+                    placeholder="Max MB"
+                    style={{ width: '100%', background: '#0f172a', border: '1px solid #334155', borderRadius: '8px', padding: '7px 8px', color: 'white', fontSize: '12px' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: '4px', marginTop: '5px', flexWrap: 'wrap' }}>
+                  {[
+                    { label: '< 5 MB', min: '', max: '5' },
+                    { label: '5–25 MB', min: '5', max: '25' },
+                    { label: '> 50 MB', min: '50', max: '' },
+                    { label: '> 200 MB', min: '200', max: '' }
+                  ].map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => { setMinSizeMb(p.min); setMaxSizeMb(p.max); handleFilterChange(); }}
+                      style={{
+                        background: minSizeMb === p.min && maxSizeMb === p.max ? '#0284c7' : '#1e293b',
+                        color: '#cbd5e1',
+                        border: 'none',
+                        borderRadius: '4px',
+                        padding: '2px 6px',
+                        fontSize: '10px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Data Da */}
               <div>
                 <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#94a3b8', marginBottom: '6px' }}>
@@ -3013,6 +3078,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   setCameraModel('');
                   setLensModel('');
                   setExtensionFilter('');
+                  setMinSizeMb('');
+                  setMaxSizeMb('');
                   setDateFrom('');
                   setDateTo('');
                   setHasGps('');

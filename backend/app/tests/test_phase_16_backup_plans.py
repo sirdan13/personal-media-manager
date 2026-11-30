@@ -296,3 +296,88 @@ def test_multi_and_exclude_camera_makes_filter_and_plan(client, db, auth_headers
     )
     assert res_plan.status_code == 200, res_plan.text
     assert res_plan.json()["total_items"] == 3
+
+
+def test_size_filter_and_plan_modification_and_batch_remove(client, db, auth_headers, tmp_path):
+    user = db.query(User).filter(User.email == "test@example.com").first()
+    assert user is not None
+
+    disk = tmp_path / "src_sz"
+    disk.mkdir()
+    src = Source(user_id=user.id, name="SrcDisk", root_path=str(disk), source_type="local_folder")
+    tgt1 = Source(user_id=user.id, name="Tgt1", root_path=str(tmp_path / "t1"), source_type="local_folder")
+    tgt2 = Source(user_id=user.id, name="Tgt2", root_path=str(tmp_path / "t2"), source_type="local_folder")
+    db.add_all([src, tgt1, tgt2])
+    db.flush()
+
+    # 1 MB vs 10 MB vs 60 MB
+    sizes = [
+        ("small.jpg", 1 * 1024 * 1024),
+        ("medium.jpg", 10 * 1024 * 1024),
+        ("huge.mov", 60 * 1024 * 1024),
+    ]
+    for fname, sz in sizes:
+        h = _sha256_bytes(fname.encode())
+        m = Media(user_id=user.id, canonical_sha256=h, media_type="image")
+        db.add(m)
+        db.flush()
+        db.add(
+            File(
+                media_id=m.id,
+                source_id=src.id,
+                filename=fname,
+                relative_path=fname,
+                extension=fname.split(".")[-1],
+                mime_type="image/jpeg",
+                size_bytes=sz,
+                sha256=h,
+                availability_status="available",
+            )
+        )
+    db.commit()
+
+    # Size filter: 5 MB .. 25 MB -> only medium.jpg
+    res_sz = client.get("/api/v1/media?min_size_mb=5&max_size_mb=25", headers=auth_headers)
+    assert res_sz.status_code == 200
+    assert [it["primary_filename"] for it in res_sz.json()] == ["medium.jpg"]
+
+    # Create plan with all 3 items
+    res_plan = client.post(
+        "/api/v1/backup-plans",
+        headers=auth_headers,
+        json={"name": "Piano Originale", "target_source_id": tgt1.id, "filter_params": {}},
+    )
+    assert res_plan.status_code == 200
+    plan_id = res_plan.json()["id"]
+
+    # Update plan name, target_source_id, strategy, subfolder, pattern
+    res_upd = client.patch(
+        f"/api/v1/backup-plans/{plan_id}",
+        headers=auth_headers,
+        json={
+            "name": "Piano Modificato",
+            "target_source_id": tgt2.id,
+            "path_strategy": "pattern",
+            "target_subfolder": "Archive",
+            "path_pattern": "{yyyy-mm}/{filename}",
+        },
+    )
+    assert res_upd.status_code == 200, res_upd.text
+    upd = res_upd.json()
+    assert upd["name"] == "Piano Modificato"
+    assert upd["target_source_id"] == tgt2.id
+    assert upd["path_strategy"] == "pattern"
+
+    # Batch remove 2 items
+    detail = client.get(f"/api/v1/backup-plans/{plan_id}?sort_by=size_desc", headers=auth_headers).json()
+    assert detail["items"][0]["filename"] == "huge.mov"
+    to_remove = [detail["items"][0]["id"], detail["items"][1]["id"]]
+    res_rem = client.post(
+        f"/api/v1/backup-plans/{plan_id}/items/remove-batch",
+        headers=auth_headers,
+        json={"item_ids": to_remove},
+    )
+    assert res_rem.status_code == 200
+    assert res_rem.json()["deleted_count"] == 2
+    detail_after = client.get(f"/api/v1/backup-plans/{plan_id}", headers=auth_headers).json()
+    assert detail_after["plan"]["total_items"] == 1

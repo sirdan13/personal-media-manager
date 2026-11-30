@@ -60,11 +60,25 @@ export const BackupPlansView: React.FC = () => {
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  const [sources, setSources] = useState<any[]>([]);
+  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
+  const [removingBatch, setRemovingBatch] = useState(false);
+
   const [editingPath, setEditingPath] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editTargetSourceId, setEditTargetSourceId] = useState('');
   const [editStrategy, setEditStrategy] = useState<'mirror_source' | 'pattern'>('mirror_source');
   const [editSubfolder, setEditSubfolder] = useState('');
   const [editPattern, setEditPattern] = useState('{yyyy-mm}/{filename}');
   const [savingPath, setSavingPath] = useState(false);
+
+  useEffect(() => {
+    ApiClient.getSources().then(setSources).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setSelectedItemIds(new Set());
+  }, [selectedPlanId, itemFilter, offset, debouncedSearch]);
 
   const loadPlans = useCallback(async (preserveSelection = true) => {
     setLoadingPlans(true);
@@ -361,6 +375,8 @@ export const BackupPlansView: React.FC = () => {
                     </span>
                     <button
                       onClick={() => {
+                        setEditName(activePlan.name || '');
+                        setEditTargetSourceId(activePlan.target_source_id || '');
                         setEditStrategy(activePlan.path_strategy || 'mirror_source');
                         setEditSubfolder(activePlan.target_subfolder || '');
                         setEditPattern(activePlan.path_pattern || '{yyyy-mm}/{filename}');
@@ -376,12 +392,35 @@ export const BackupPlansView: React.FC = () => {
                         cursor: 'pointer'
                       }}
                     >
-                      {editingPath ? 'Chiudi' : 'Modifica Percorso'}
+                      {editingPath ? 'Chiudi' : 'Modifica Piano'}
                     </button>
                   </div>
 
                   {editingPath && (
                     <div style={{ marginTop: '10px', background: '#020617', border: '1px solid #334155', borderRadius: '8px', padding: '12px', display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '3px' }}>Nome Piano</label>
+                        <input
+                          type="text"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', width: '210px' }}
+                        />
+                      </div>
+                      {sources.length > 0 && (
+                        <div>
+                          <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '3px' }}>Disco Destinazione</label>
+                          <select
+                            value={editTargetSourceId}
+                            onChange={(e) => setEditTargetSourceId(e.target.value)}
+                            style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px' }}
+                          >
+                            {sources.map((s) => (
+                              <option key={s.id} value={s.id}>{s.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                       <div>
                         <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '3px' }}>Strategia</label>
                         <select
@@ -400,7 +439,7 @@ export const BackupPlansView: React.FC = () => {
                           value={editSubfolder}
                           onChange={(e) => setEditSubfolder(e.target.value)}
                           placeholder="es. DL iPhone"
-                          style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', width: '140px' }}
+                          style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', width: '130px' }}
                         />
                       </div>
                       {editStrategy === 'pattern' && (
@@ -411,7 +450,7 @@ export const BackupPlansView: React.FC = () => {
                             value={editPattern}
                             onChange={(e) => setEditPattern(e.target.value)}
                             placeholder="{yyyy-mm}/{filename}"
-                            style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', fontFamily: 'monospace', width: '190px' }}
+                            style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', fontFamily: 'monospace', width: '175px' }}
                           />
                         </div>
                       )}
@@ -421,11 +460,13 @@ export const BackupPlansView: React.FC = () => {
                           setSavingPath(true);
                           try {
                             await ApiClient.updateBackupPlan(activePlan.id, {
+                              name: editName.trim() || undefined,
+                              target_source_id: editTargetSourceId || undefined,
                               path_strategy: editStrategy,
                               target_subfolder: editSubfolder.trim(),
                               path_pattern: editPattern.trim()
                             });
-                            toast.success('Regola percorso aggiornata!');
+                            toast.success('Piano di backup aggiornato!');
                             setEditingPath(false);
                             await loadDetail();
                           } catch (err) {
@@ -436,7 +477,7 @@ export const BackupPlansView: React.FC = () => {
                         }}
                         style={{ background: '#0284c7', border: 'none', color: 'white', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
                       >
-                        {savingPath ? 'Salvo...' : 'Salva'}
+                        {savingPath ? 'Salvo...' : 'Salva Modifiche'}
                       </button>
                     </div>
                   )}
@@ -527,6 +568,38 @@ export const BackupPlansView: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  {selectedItemIds.size > 0 && (
+                    <button
+                      type="button"
+                      disabled={removingBatch}
+                      onClick={async () => {
+                        if (!activePlan) return;
+                        setRemovingBatch(true);
+                        try {
+                          const res = await ApiClient.removeBackupPlanItemsBatch(activePlan.id, Array.from(selectedItemIds));
+                          toast.success(`Rimossi ${res.deleted_count} file dal piano.`);
+                          setSelectedItemIds(new Set());
+                          await loadDetail();
+                        } catch (err) {
+                          toast.error((err as Error).message);
+                        } finally {
+                          setRemovingBatch(false);
+                        }
+                      }}
+                      style={{
+                        background: 'rgba(225, 29, 72, 0.18)',
+                        border: '1px solid rgba(244, 63, 94, 0.45)',
+                        color: '#fda4af',
+                        borderRadius: '6px',
+                        padding: '5px 10px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: removingBatch ? 'not-allowed' : 'pointer'
+                      }}
+                    >
+                      {removingBatch ? 'Rimozione...' : `Rimuovi selezionati (${selectedItemIds.size})`}
+                    </button>
+                  )}
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                     <Search size={13} color="#64748b" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
                     <input
@@ -580,6 +653,20 @@ export const BackupPlansView: React.FC = () => {
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
+                        <th style={{ padding: '8px 6px', width: '28px' }}>
+                          <input
+                            type="checkbox"
+                            checked={detail!.items.length > 0 && detail!.items.every((it) => selectedItemIds.has(it.id))}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedItemIds(new Set(detail!.items.map((it) => it.id)));
+                              } else {
+                                setSelectedItemIds(new Set());
+                              }
+                            }}
+                            style={{ cursor: 'pointer' }}
+                          />
+                        </th>
                         <th style={{ padding: '8px 8px' }}>File</th>
                         <th style={{ padding: '8px 8px' }}>Percorso Destinazione</th>
                         <th style={{ padding: '8px 8px', whiteSpace: 'nowrap' }}>Dimensione</th>
@@ -595,6 +682,21 @@ export const BackupPlansView: React.FC = () => {
                           key={item.id}
                           style={{ borderBottom: '1px solid rgba(30, 41, 59, 0.7)' }}
                         >
+                          <td style={{ padding: '7px 6px' }}>
+                            <input
+                              type="checkbox"
+                              checked={selectedItemIds.has(item.id)}
+                              onChange={() => {
+                                setSelectedItemIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(item.id)) next.delete(item.id);
+                                  else next.add(item.id);
+                                  return next;
+                                });
+                              }}
+                              style={{ cursor: 'pointer' }}
+                            />
+                          </td>
                           <td style={{ padding: '7px 8px', color: '#f8fafc', fontWeight: 600, maxWidth: '210px' }}>
                             <button
                               type="button"

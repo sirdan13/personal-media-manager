@@ -303,6 +303,8 @@ export class ApiClient {
     cameraModel?: string;
     lensModel?: string;
     extension?: string;
+    minSizeMb?: number;
+    maxSizeMb?: number;
     dateFrom?: string;
     dateTo?: string;
     hasGps?: boolean;
@@ -336,6 +338,8 @@ export class ApiClient {
     if (params.cameraModel) q.set('camera_model', params.cameraModel);
     if (params.lensModel) q.set('lens_model', params.lensModel);
     if (params.extension) q.set('extension', params.extension);
+    if (params.minSizeMb !== undefined) q.set('min_size_mb', String(params.minSizeMb));
+    if (params.maxSizeMb !== undefined) q.set('max_size_mb', String(params.maxSizeMb));
     if (params.dateFrom) q.set('date_from', params.dateFrom);
     if (params.dateTo) q.set('date_to', params.dateTo);
     if (params.hasGps !== undefined) q.set('has_gps', String(params.hasGps));
@@ -870,6 +874,7 @@ export class ApiClient {
     planId: string,
     payload: {
       name?: string;
+      target_source_id?: string;
       target_subfolder?: string;
       path_strategy?: 'mirror_source' | 'pattern';
       path_pattern?: string;
@@ -878,6 +883,16 @@ export class ApiClient {
     return this.request<BackupPlanSummary>(`/backup-plans/${planId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload)
+    });
+  }
+
+  public static async removeBackupPlanItemsBatch(
+    planId: string,
+    itemIds: string[]
+  ): Promise<{ deleted_count: number }> {
+    return this.request<{ deleted_count: number }>(`/backup-plans/${planId}/items/remove-batch`, {
+      method: 'POST',
+      body: JSON.stringify({ item_ids: itemIds })
     });
   }
 

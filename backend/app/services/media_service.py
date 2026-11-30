@@ -76,6 +76,8 @@ def list_user_media(
     camera_model: Optional[str] = None,
     lens_model: Optional[str] = None,
     extension: Optional[str] = None,
+    min_size_mb: Optional[float] = None,
+    max_size_mb: Optional[float] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     has_gps: Optional[bool] = None,
@@ -216,6 +218,11 @@ def list_user_media(
     if extension:
         clean_ext = extension.strip().lstrip(".").lower()
         query = query.filter(func.lower(func.ltrim(File.extension, ".")) == clean_ext)
+
+    if min_size_mb is not None:
+        query = query.filter(File.size_bytes >= int(min_size_mb * 1024 * 1024))
+    if max_size_mb is not None:
+        query = query.filter(File.size_bytes <= int(max_size_mb * 1024 * 1024))
 
     if date_from:
         try:
