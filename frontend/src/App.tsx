@@ -13,6 +13,7 @@ import { SettingsView } from './features/settings/SettingsView';
 import { MapView } from './features/map/MapView';
 import { AlbumsView } from './features/albums/AlbumsView';
 import { TrashView } from './features/trash/TrashView';
+import { BackupPlansView } from './features/backup/BackupPlansView';
 import { TutorialModal } from './components/TutorialModal';
 import { Grid, Heart, MapPin, LayoutDashboard } from 'lucide-react';
 
@@ -229,6 +230,10 @@ export const App: React.FC = () => {
 
           {currentTab === 'trash' && (
             <TrashView />
+          )}
+
+          {currentTab === 'backup_plans' && (
+            <BackupPlansView />
           )}
 
           {currentTab === 'sources' && (

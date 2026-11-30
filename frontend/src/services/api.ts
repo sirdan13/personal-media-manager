@@ -826,6 +826,72 @@ export class ApiClient {
       body: JSON.stringify(payload)
     });
   }
+
+  public static async getBackupPlans(): Promise<{ plans: BackupPlanSummary[] }> {
+    return this.request<{ plans: BackupPlanSummary[] }>('/backup-plans');
+  }
+
+  public static async createBackupPlan(payload: {
+    name: string;
+    target_source_id: string;
+    target_subfolder?: string;
+    description?: string;
+    media_ids?: string[];
+    filter_params?: Record<string, any>;
+  }): Promise<BackupPlanSummary> {
+    return this.request<BackupPlanSummary>('/backup-plans', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  public static async getBackupPlanDetail(
+    planId: string,
+    params?: { status_filter?: string; ready_only?: boolean; offset?: number; limit?: number }
+  ): Promise<BackupPlanDetailResponse> {
+    const qs = new URLSearchParams();
+    if (params?.status_filter) qs.set('status_filter', params.status_filter);
+    if (params?.ready_only) qs.set('ready_only', 'true');
+    if (params?.offset !== undefined) qs.set('offset', String(params.offset));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return this.request<BackupPlanDetailResponse>(`/backup-plans/${planId}${q ? `?${q}` : ''}`);
+  }
+
+  public static async executeBackupPlan(
+    planId: string,
+    itemIds?: string[]
+  ): Promise<BackupPlanExecuteResult> {
+    return this.request<BackupPlanExecuteResult>(`/backup-plans/${planId}/execute`, {
+      method: 'POST',
+      body: JSON.stringify(itemIds ? { item_ids: itemIds } : {})
+    });
+  }
+
+  public static async addItemsToBackupPlan(
+    planId: string,
+    payload: { media_ids?: string[]; filter_params?: Record<string, any> }
+  ): Promise<{ added_count: number; already_present_count: number; plan: BackupPlanSummary }> {
+    return this.request<{ added_count: number; already_present_count: number; plan: BackupPlanSummary }>(
+      `/backup-plans/${planId}/items`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }
+    );
+  }
+
+  public static async removeBackupPlanItem(planId: string, itemId: string): Promise<any> {
+    return this.request(`/backup-plans/${planId}/items/${itemId}`, {
+      method: 'DELETE'
+    });
+  }
+
+  public static async deleteBackupPlan(planId: string): Promise<any> {
+    return this.request(`/backup-plans/${planId}`, {
+      method: 'DELETE'
+    });
+  }
 }
 
 export interface AISettingsData {
@@ -949,5 +1015,67 @@ export interface SmartAlbumSuggestResult {
   engine: string;
   ai_error?: string | null;
   events: SmartAlbumEvent[];
+}
+
+export interface BackupPlanNeededSource {
+  id: string;
+  name: string;
+  online: boolean;
+  pending_count: number;
+}
+
+export interface BackupPlanSummary {
+  id: string;
+  name: string;
+  description?: string | null;
+  target_source_id?: string | null;
+  target_source_name?: string | null;
+  target_online: boolean;
+  target_subfolder: string;
+  filter_snapshot?: Record<string, any> | null;
+  total_items: number;
+  completed_items: number;
+  pending_items: number;
+  error_items: number;
+  ready_now_count: number;
+  total_bytes: number;
+  pending_bytes: number;
+  needed_sources: BackupPlanNeededSource[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface BackupPlanItemDetail {
+  id: string;
+  media_id: string;
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  taken_at?: string | null;
+  camera_make?: string | null;
+  camera_model?: string | null;
+  protection_status: string;
+  status: 'pending' | 'completed' | 'error';
+  error_message?: string | null;
+  copied_at?: string | null;
+  is_ready_now: boolean;
+  source_names: string[];
+  online_source_names: string[];
+  has_thumbnail: boolean;
+}
+
+export interface BackupPlanDetailResponse {
+  plan: BackupPlanSummary;
+  items: BackupPlanItemDetail[];
+  total_filtered_items: number;
+}
+
+export interface BackupPlanExecuteResult {
+  copied_count: number;
+  skipped_count: number;
+  skipped_offline_count: number;
+  copied_bytes: number;
+  errors: Array<{ media_id?: string; error?: string }>;
+  plan: BackupPlanSummary;
 }
 

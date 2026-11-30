@@ -1,0 +1,123 @@
+import hashlib
+import json
+import os
+from app.models.entities import File, Media, Source, User
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def test_backup_plans_full_lifecycle(client, db, auth_headers, tmp_path):
+    user = db.query(User).filter(User.email == "test@example.com").first()
+    assert user is not None
+
+    disk_online = tmp_path / "disk_online"
+    disk_target = tmp_path / "disk_target"
+    disk_offline_path = tmp_path / "disk_offline_missing"
+    disk_online.mkdir()
+    disk_target.mkdir()
+    # Intentionally do NOT create disk_offline_path so it is offline
+
+    src_online = Source(user_id=user.id, name="MacBook", root_path=str(disk_online), source_type="local_folder")
+    src_offline = Source(user_id=user.id, name="Toshiba_Offline", root_path=str(disk_offline_path), source_type="local_folder", status="offline")
+    src_target = Source(user_id=user.id, name="006_Toshiba", root_path=str(disk_target), source_type="local_folder")
+    db.add_all([src_online, src_offline, src_target])
+    db.flush()
+
+    # Create 2 Apple files on src_online, 1 Apple file on src_offline, 1 Sony file on src_online
+    p1 = disk_online / "IMG_001.JPG"
+    p2 = disk_online / "IMG_002.JPG"
+    p4 = disk_online / "DSC_004.JPG"
+    d1, d2, d3, d4 = b"apple-photo-1", b"apple-photo-2", b"apple-photo-3-offline", b"sony-photo-4"
+    p1.write_bytes(d1)
+    p2.write_bytes(d2)
+    p4.write_bytes(d4)
+
+    h1, h2, h3, h4 = _sha256_bytes(d1), _sha256_bytes(d2), _sha256_bytes(d3), _sha256_bytes(d4)
+    m1 = Media(user_id=user.id, canonical_sha256=h1, media_type="image")
+    m2 = Media(user_id=user.id, canonical_sha256=h2, media_type="image")
+    m3 = Media(user_id=user.id, canonical_sha256=h3, media_type="image")
+    m4 = Media(user_id=user.id, canonical_sha256=h4, media_type="image")
+    db.add_all([m1, m2, m3, m4])
+    db.flush()
+
+    apple_meta = json.dumps({"Make": "Apple", "Model": "iPhone 13 Pro"})
+    sony_meta = json.dumps({"Make": "SONY", "Model": "ILCE-7M4"})
+    db.add_all([
+        File(media_id=m1.id, source_id=src_online.id, filename="IMG_001.JPG", relative_path="IMG_001.JPG", extension="jpg", mime_type="image/jpeg", size_bytes=len(d1), sha256=h1, metadata_json=apple_meta, availability_status="available"),
+        File(media_id=m2.id, source_id=src_online.id, filename="IMG_002.JPG", relative_path="IMG_002.JPG", extension="jpg", mime_type="image/jpeg", size_bytes=len(d2), sha256=h2, metadata_json=apple_meta, availability_status="available"),
+        File(media_id=m3.id, source_id=src_offline.id, filename="IMG_003.JPG", relative_path="IMG_003.JPG", extension="jpg", mime_type="image/jpeg", size_bytes=len(d3), sha256=h3, metadata_json=apple_meta, availability_status="available"),
+        File(media_id=m4.id, source_id=src_online.id, filename="DSC_004.JPG", relative_path="DSC_004.JPG", extension="jpg", mime_type="image/jpeg", size_bytes=len(d4), sha256=h4, metadata_json=sony_meta, availability_status="available"),
+    ])
+    db.commit()
+
+    # 1. Create plan from filter_params (Apple, not in 006_Toshiba, unprotected)
+    res_create = client.post(
+        "/api/v1/backup-plans",
+        headers=auth_headers,
+        json={
+            "name": "Apple mancanti su 006_Toshiba",
+            "target_source_id": src_target.id,
+            "filter_params": {
+                "camera_make": "Apple",
+                "exclude_source_id": src_target.id,
+                "protection_status": "unprotected",
+            },
+        },
+    )
+    assert res_create.status_code == 200, res_create.text
+    plan = res_create.json()
+    plan_id = plan["id"]
+    assert plan["total_items"] == 3  # m1, m2, m3 (not m4 Sony)
+    assert plan["completed_items"] == 0
+    assert plan["ready_now_count"] == 2  # m1 and m2 are on online disk, m3 is offline
+    assert plan["target_online"] is True
+
+    # 2. Detail shows ready_only=True returns 2 items
+    res_detail = client.get(f"/api/v1/backup-plans/{plan_id}?ready_only=true", headers=auth_headers)
+    assert res_detail.status_code == 200
+    detail = res_detail.json()
+    assert detail["total_filtered_items"] == 2
+    item_m1 = next(it for it in detail["items"] if it["media_id"] == m1.id)
+    assert item_m1["protection_status"] == "unprotected"
+
+    # 3. Single-item execution for m1
+    res_exec_single = client.post(
+        f"/api/v1/backup-plans/{plan_id}/execute",
+        headers=auth_headers,
+        json={"item_ids": [item_m1["id"]]},
+    )
+    assert res_exec_single.status_code == 200, res_exec_single.text
+    exec_single = res_exec_single.json()
+    assert exec_single["copied_count"] == 1
+    assert exec_single["plan"]["completed_items"] == 1
+    assert exec_single["plan"]["ready_now_count"] == 1
+    assert os.path.exists(disk_target / "IMG_001.JPG")
+
+    # Verify m1 is now protected (2+ disks) in plan detail
+    res_detail_after_single = client.get(f"/api/v1/backup-plans/{plan_id}?status_filter=completed", headers=auth_headers)
+    assert res_detail_after_single.status_code == 200
+    completed_items = res_detail_after_single.json()["items"]
+    assert len(completed_items) == 1
+    assert completed_items[0]["protection_status"] == "protected"
+
+    # 4. Massive execution copies remaining ready item (m2) and skips offline (m3)
+    res_exec_all = client.post(f"/api/v1/backup-plans/{plan_id}/execute", headers=auth_headers, json={})
+    assert res_exec_all.status_code == 200, res_exec_all.text
+    exec_all = res_exec_all.json()
+    assert exec_all["copied_count"] == 1
+    assert exec_all["skipped_offline_count"] == 1
+    assert exec_all["plan"]["completed_items"] == 2
+    assert exec_all["plan"]["pending_items"] == 1
+    assert exec_all["plan"]["ready_now_count"] == 0
+    assert os.path.exists(disk_target / "IMG_002.JPG")
+
+    # 5. Add m4 manually to existing plan, then remove it, then delete plan
+    res_add = client.post(f"/api/v1/backup-plans/{plan_id}/items", headers=auth_headers, json={"media_ids": [m4.id]})
+    assert res_add.status_code == 200
+    assert res_add.json()["added_count"] == 1
+
+    res_del = client.delete(f"/api/v1/backup-plans/{plan_id}", headers=auth_headers)
+    assert res_del.status_code == 200
+    assert client.get("/api/v1/backup-plans", headers=auth_headers).json()["plans"] == []

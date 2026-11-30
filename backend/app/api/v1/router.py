@@ -8,6 +8,7 @@ from app.api.v1.settings import router as settings_router
 from app.api.v1.albums import router as albums_router
 from app.api.v1.tags import router as tags_router
 from app.api.v1.ai import router as ai_router
+from app.api.v1.backup_plans import router as backup_plans_router
 
 api_router = APIRouter()
 api_router.include_router(auth_router)
@@ -19,6 +20,7 @@ api_router.include_router(settings_router)
 api_router.include_router(albums_router)
 api_router.include_router(tags_router)
 api_router.include_router(ai_router)
+api_router.include_router(backup_plans_router)
 
 @api_router.get("/health", tags=["Health"])
 def healthcheck():

@@ -11,7 +11,8 @@ import {
   MapPin,
   Heart,
   Folder,
-  Trash2
+  Trash2,
+  ShieldCheck
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -39,6 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'albums', label: 'Album & Tag', icon: Folder },
     { id: 'map', label: 'Mappa GPS', icon: MapPin },
     { id: 'duplicates', label: 'Duplicati', icon: Copy },
+    { id: 'backup_plans', label: 'Piani di Backup', icon: ShieldCheck, color: '#34d399' },
     { id: 'trash', label: 'Cestino', icon: Trash2, color: '#f87171' },
     { id: 'sources', label: 'Fonti & Dischi', icon: HardDrive },
     { id: 'scans', label: 'Scansioni', icon: Clock },

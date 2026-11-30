@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { ApiClient } from '../../services/api';
+import { ApiClient, BackupPlanSummary } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import {
   Search,
@@ -130,6 +130,97 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [hasGps, setHasGps] = useState<'' | 'yes' | 'no'>('');
   const [onlyLivePhotos, setOnlyLivePhotos] = useState<boolean>(false);
   const [showFiltersModal, setShowFiltersModal] = useState<boolean>(false);
+
+  // Backup Plan Save/Append Modal state
+  const [backupPlanModalOpen, setBackupPlanModalOpen] = useState<boolean>(false);
+  const [backupPlanMode, setBackupPlanMode] = useState<'filter' | 'selection'>('filter');
+  const [backupPlanTargetMode, setBackupPlanTargetMode] = useState<'new' | 'existing'>('new');
+  const [existingBackupPlans, setExistingBackupPlans] = useState<BackupPlanSummary[]>([]);
+  const [selectedExistingPlanId, setSelectedExistingPlanId] = useState<string>('');
+  const [newPlanName, setNewPlanName] = useState<string>('');
+  const [newPlanTargetSourceId, setNewPlanTargetSourceId] = useState<string>('');
+  const [newPlanSubfolder, setNewPlanSubfolder] = useState<string>('');
+  const [savingBackupPlan, setSavingBackupPlan] = useState<boolean>(false);
+
+  const buildCurrentFilterParams = () => ({
+    media_type: mediaType || undefined,
+    source_id: selectedSource || undefined,
+    exclude_source_id: excludeSourceId || undefined,
+    folder: selectedFolder || undefined,
+    search: debouncedSearch || undefined,
+    album_id: selectedAlbum || undefined,
+    tag_id: selectedTag || undefined,
+    month_key: selectedMonthKey || undefined,
+    is_favorite: onlyFavorites ? true : undefined,
+    protection_status: protectionStatus || undefined,
+    camera_make: cameraMake || undefined,
+    camera_model: cameraModel || undefined,
+    lens_model: lensModel || undefined,
+    extension: extensionFilter || undefined,
+    date_from: dateFrom || undefined,
+    date_to: dateTo || undefined,
+    has_gps: hasGps || undefined,
+    is_live_photo: onlyLivePhotos ? true : undefined,
+    sort_by: sortBy || undefined
+  });
+
+  const openBackupPlanModal = async (mode: 'filter' | 'selection') => {
+    setBackupPlanMode(mode);
+    setBackupPlanTargetMode('new');
+    const exclName = excludeSourceId ? sources.find((s) => s.id === excludeSourceId)?.name : '';
+    const defaultName = mode === 'filter'
+      ? `Backup${cameraMake ? ` ${cameraMake}` : ''}${exclName ? ` -> ${exclName}` : ''}`
+      : `Backup selezione (${selectedIds.size} file)`;
+    setNewPlanName(defaultName.trim());
+    setNewPlanTargetSourceId(excludeSourceId || (sources[0]?.id ?? ''));
+    setNewPlanSubfolder('');
+    setBackupPlanModalOpen(true);
+    try {
+      const res = await ApiClient.getBackupPlans();
+      setExistingBackupPlans(res.plans || []);
+      if (res.plans && res.plans.length > 0) {
+        setSelectedExistingPlanId(res.plans[0].id);
+      }
+    } catch {
+      setExistingBackupPlans([]);
+    }
+  };
+
+  const handleSaveBackupPlan = async () => {
+    setSavingBackupPlan(true);
+    try {
+      const payload =
+        backupPlanMode === 'selection'
+          ? { media_ids: Array.from(selectedIds) }
+          : { filter_params: buildCurrentFilterParams() };
+
+      if (backupPlanTargetMode === 'existing') {
+        if (!selectedExistingPlanId) {
+          toast.error('Seleziona un piano esistente.');
+          return;
+        }
+        const res = await ApiClient.addItemsToBackupPlan(selectedExistingPlanId, payload);
+        toast.success(`Aggiunti ${res.added_count} file al piano "${res.plan.name}"!`);
+      } else {
+        if (!newPlanName.trim() || !newPlanTargetSourceId) {
+          toast.error('Inserisci nome del piano e disco di destinazione.');
+          return;
+        }
+        const created = await ApiClient.createBackupPlan({
+          name: newPlanName.trim(),
+          target_source_id: newPlanTargetSourceId,
+          target_subfolder: newPlanSubfolder.trim(),
+          ...payload
+        });
+        toast.success(`Piano "${created.name}" creato con ${created.total_items} file!`);
+      }
+      setBackupPlanModalOpen(false);
+    } catch (err) {
+      toast.error((err as Error).message || 'Errore nel salvataggio del piano di backup');
+    } finally {
+      setSavingBackupPlan(false);
+    }
+  };
   const [filterOptions, setFilterOptions] = useState<{
     makes: string[];
     models: Array<{ make: string; model: string }>;
@@ -1613,6 +1704,30 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </button>
             );
           })()}
+
+          {/* Save current filter results to Backup Plan */}
+          <button
+            type="button"
+            onClick={() => openBackupPlanModal('filter')}
+            disabled={mediaList.length === 0}
+            title="Salva tutti i media filtrati in un Piano di Backup per copiarli quando collegherai i dischi"
+            style={{
+              background: 'rgba(16, 185, 129, 0.12)',
+              border: '1px solid rgba(16, 185, 129, 0.4)',
+              color: mediaList.length > 0 ? '#6ee7b7' : '#64748b',
+              borderRadius: '8px',
+              padding: '7px 12px',
+              fontSize: '12px',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: mediaList.length > 0 ? 'pointer' : 'not-allowed'
+            }}
+          >
+            <ShieldCheck size={14} color={mediaList.length > 0 ? '#34d399' : '#64748b'} />
+            Salva in Piano di Backup
+          </button>
         </div>
       </div>
 
@@ -1770,6 +1885,25 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               }}
             >
               <Folder size={14} /> + Crea Album
+            </button>
+
+            <button
+              onClick={() => openBackupPlanModal('selection')}
+              style={{
+                background: '#059669',
+                border: 'none',
+                color: 'white',
+                borderRadius: '6px',
+                padding: '6px 12px',
+                fontSize: '12px',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                cursor: 'pointer'
+              }}
+            >
+              <ShieldCheck size={14} /> Piano di Backup
             </button>
 
             {albums.length > 0 && (
@@ -2445,6 +2579,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             <Folder size={14} color="#a855f7" /> + Crea Album con selezione...
           </button>
 
+          <button
+            onClick={() => {
+              setContextMenu(null);
+              openBackupPlanModal('selection');
+            }}
+            className="context-menu-item"
+            style={{
+              display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', background: 'transparent', border: 'none', color: '#6ee7b7', fontSize: '12px', borderRadius: '6px', cursor: 'pointer', textAlign: 'left', width: '100%'
+            }}
+          >
+            <ShieldCheck size={14} color="#34d399" /> + Aggiungi a Piano di Backup...
+          </button>
+
           {/* Copia su altro disco */}
           {sources.filter((s) => s.status === 'online').map((s) => (
             <button
@@ -2760,6 +2907,226 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 }}
               >
                 Applica e Chiudi
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal for Save / Append Backup Plan */}
+      {backupPlanModalOpen && (
+        <div
+          onClick={() => !savingBackupPlan && setBackupPlanModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.78)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 300,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '20px'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '480px',
+              background: '#0f172a',
+              border: '1px solid #334155',
+              borderRadius: '14px',
+              padding: '22px',
+              color: '#f8fafc',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <ShieldCheck size={18} color="#34d399" />
+                {backupPlanMode === 'filter'
+                  ? `Salva Risultato Filtro (${totalCount || mediaList.length} file)`
+                  : `Salva Selezione (${selectedIds.size} file)`}
+              </h3>
+              <button
+                onClick={() => !savingBackupPlan && setBackupPlanModalOpen(false)}
+                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {existingBackupPlans.length > 0 && (
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setBackupPlanTargetMode('new')}
+                  style={{
+                    flex: 1,
+                    padding: '8px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: backupPlanTargetMode === 'new' ? '#059669' : '#1e293b',
+                    color: backupPlanTargetMode === 'new' ? 'white' : '#cbd5e1'
+                  }}
+                >
+                  Nuovo Piano
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBackupPlanTargetMode('existing')}
+                  style={{
+                    flex: 1,
+                    padding: '8px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: backupPlanTargetMode === 'existing' ? '#059669' : '#1e293b',
+                    color: backupPlanTargetMode === 'existing' ? 'white' : '#cbd5e1'
+                  }}
+                >
+                  Aggiungi a Esistente ({existingBackupPlans.length})
+                </button>
+              </div>
+            )}
+
+            {backupPlanTargetMode === 'new' ? (
+              <>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '5px' }}>
+                    Nome del Piano di Backup
+                  </label>
+                  <input
+                    type="text"
+                    value={newPlanName}
+                    onChange={(e) => setNewPlanName(e.target.value)}
+                    placeholder="es. Apple mancanti su 006_Toshiba"
+                    style={{
+                      width: '100%',
+                      background: '#020617',
+                      border: '1px solid #334155',
+                      borderRadius: '8px',
+                      padding: '8px 10px',
+                      color: '#f8fafc',
+                      fontSize: '13px'
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '5px' }}>
+                    Disco di Destinazione (dove copiare i file)
+                  </label>
+                  <select
+                    value={newPlanTargetSourceId}
+                    onChange={(e) => setNewPlanTargetSourceId(e.target.value)}
+                    style={{
+                      width: '100%',
+                      background: '#020617',
+                      border: '1px solid #334155',
+                      borderRadius: '8px',
+                      padding: '8px 10px',
+                      color: '#f8fafc',
+                      fontSize: '13px'
+                    }}
+                  >
+                    {sources.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.status === 'online' ? 'Online' : 'Offline'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '5px' }}>
+                    Sottocartella di destinazione (opzionale)
+                  </label>
+                  <input
+                    type="text"
+                    value={newPlanSubfolder}
+                    onChange={(e) => setNewPlanSubfolder(e.target.value)}
+                    placeholder="es. Backup_Apple (vuoto = mantiene struttura relativa)"
+                    style={{
+                      width: '100%',
+                      background: '#020617',
+                      border: '1px solid #334155',
+                      borderRadius: '8px',
+                      padding: '8px 10px',
+                      color: '#f8fafc',
+                      fontSize: '13px'
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '5px' }}>
+                  Seleziona Piano Esistente
+                </label>
+                <select
+                  value={selectedExistingPlanId}
+                  onChange={(e) => setSelectedExistingPlanId(e.target.value)}
+                  style={{
+                    width: '100%',
+                    background: '#020617',
+                    border: '1px solid #334155',
+                    borderRadius: '8px',
+                    padding: '8px 10px',
+                    color: '#f8fafc',
+                    fontSize: '13px'
+                  }}
+                >
+                  {existingBackupPlans.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} → {p.target_source_name} ({p.total_items} file)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+              <button
+                type="button"
+                disabled={savingBackupPlan}
+                onClick={() => setBackupPlanModalOpen(false)}
+                style={{
+                  background: '#1e293b',
+                  border: '1px solid #334155',
+                  color: '#cbd5e1',
+                  borderRadius: '8px',
+                  padding: '8px 14px',
+                  fontSize: '13px',
+                  cursor: 'pointer'
+                }}
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                disabled={savingBackupPlan}
+                onClick={handleSaveBackupPlan}
+                style={{
+                  background: '#059669',
+                  border: 'none',
+                  color: 'white',
+                  borderRadius: '8px',
+                  padding: '8px 16px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: savingBackupPlan ? 'not-allowed' : 'pointer'
+                }}
+              >
+                {savingBackupPlan ? 'Salvataggio...' : 'Salva Piano'}
               </button>
             </div>
           </div>

@@ -24,6 +24,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       case 'albums': return 'Album & Tag';
       case 'map': return 'Mappa GPS';
       case 'duplicates': return 'Duplicati';
+      case 'backup_plans': return 'Piani di Backup';
       case 'trash': return 'Cestino (.pmm_trash)';
       case 'sources': return 'Fonti & Dischi';
       case 'scans': return 'Scansioni';

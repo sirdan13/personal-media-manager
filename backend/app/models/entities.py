@@ -280,3 +280,41 @@ class AICache(Base):
 
     user = relationship("User")
 
+
+class BackupPlan(Base):
+    __tablename__ = "backup_plans"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    target_source_id = Column(String(36), ForeignKey("sources.id", ondelete="SET NULL"), nullable=True, index=True)
+    target_subfolder = Column(String(500), nullable=False, default="")
+    filter_snapshot_json = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    user = relationship("User")
+    target_source = relationship("Source")
+    items = relationship("BackupPlanItem", back_populates="plan", cascade="all, delete-orphan")
+
+
+class BackupPlanItem(Base):
+    __tablename__ = "backup_plan_items"
+
+    id = Column(String(36), primary_key=True, default=generate_uuid)
+    plan_id = Column(String(36), ForeignKey("backup_plans.id", ondelete="CASCADE"), nullable=False, index=True)
+    media_id = Column(String(36), ForeignKey("media.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(20), nullable=False, default="pending")  # pending, completed, error
+    error_message = Column(Text, nullable=True)
+    copied_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+
+    plan = relationship("BackupPlan", back_populates="items")
+    media = relationship("Media")
+
+    __table_args__ = (
+        UniqueConstraint("plan_id", "media_id", name="uq_backup_plan_media"),
+        Index("ix_backup_plan_items_plan_status", "plan_id", "status"),
+    )
+
