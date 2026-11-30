@@ -354,6 +354,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
           console.error('Error fetching media:', err);
+          toast.error((err as Error).message || 'Errore durante il caricamento dei media');
         }
       } finally {
         setLoading(false);
@@ -1999,12 +2000,23 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </div>
       )}
 
-      {/* Discretionary Total Count Banner */}
-      {totalCount !== null && totalCount > 0 && (
+      {/* Discretionary Total Count Banner + Loading Indicator */}
+      {(totalCount !== null && totalCount > 0) || loading ? (
         <div style={{ fontSize: '12px', color: '#94a3b8', display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '-4px 0 -4px 0' }}>
-          <span>Visualizzati <strong>{mediaList.length}</strong> di <strong>{totalCount}</strong> elementi</span>
+          <span>
+            {totalCount !== null && totalCount > 0 ? (
+              <>Visualizzati <strong>{mediaList.length}</strong> di <strong>{totalCount}</strong> elementi</>
+            ) : (
+              'Ricerca in corso...'
+            )}
+          </span>
+          {loading && (
+            <span style={{ color: '#38bdf8', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <RefreshCw size={12} className="spin" /> Caricamento in corso...
+            </span>
+          )}
         </div>
-      )}
+      ) : null}
 
       {/* Main Content Area */}
       <div
@@ -2013,7 +2025,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           position: 'relative',
           flex: 1,
           minHeight: '400px',
-          userSelect: marqueeBox ? 'none' : 'auto'
+          userSelect: marqueeBox ? 'none' : 'auto',
+          opacity: loading && offset === 0 ? 0.45 : 1,
+          transition: 'opacity 0.15s ease'
         }}
       >
         {mediaList.length === 0 && !loading ? (

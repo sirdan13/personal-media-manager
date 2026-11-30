@@ -98,7 +98,6 @@ def list_user_media(
         Media,
         func.coalesce(prot_global.c.c_files, 0).label("copies_count"),
         func.coalesce(prot_global.c.c_sources, 0).label("distinct_sources_count"),
-        func.count(func.distinct(Thumbnail.id)).label("thumb_count"),
         func.min(File.filename).label("primary_filename"),
         func.min(File.extension).label("primary_extension"),
         func.max(File.size_bytes).label("primary_size"),
@@ -106,7 +105,6 @@ def list_user_media(
         func.min(File.metadata_json).label("primary_metadata_json")
     ).outerjoin(prot_global, Media.id == prot_global.c.m_id)\
      .outerjoin(File, Media.id == File.media_id)\
-     .outerjoin(Thumbnail, Media.id == Thumbnail.media_id)\
      .filter(Media.user_id == user_id)
 
     if media_type:
@@ -279,9 +277,10 @@ def list_user_media(
 
     rows = query.offset(offset).limit(limit).all()
 
-    # Batch fetch active source names per media_id for the current page
+    # Batch fetch active source names & thumbnail presence per media_id for the current page
     page_media_ids = [r[0].id for r in rows]
     sources_by_media: Dict[str, List[str]] = {}
+    thumb_media_set = set()
     if page_media_ids:
         src_rows = (
             db.query(File.media_id, Source.name)
@@ -297,8 +296,11 @@ def list_user_media(
             if s_name:
                 sources_by_media.setdefault(m_id, []).append(s_name)
 
+        thumb_rows = db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(page_media_ids)).all()
+        thumb_media_set = {t[0] for t in thumb_rows}
+
     results = []
-    for media, copies_count, distinct_sources_count, thumb_count, p_filename, p_extension, p_size, p_rel_path, p_meta_json in rows:
+    for media, copies_count, distinct_sources_count, p_filename, p_extension, p_size, p_rel_path, p_meta_json in rows:
         c_count = int(copies_count or 0)
         s_count = int(distinct_sources_count or 0)
         prot_status = compute_protection_status(c_count, s_count)
@@ -315,7 +317,7 @@ def list_user_media(
             copies_count=c_count,
             distinct_sources_count=s_count,
             protection_status=prot_status,
-            has_thumbnail=thumb_count > 0,
+            has_thumbnail=media.id in thumb_media_set,
             is_live_photo=bool(getattr(media, "is_live_photo", 0)),
             live_video_media_id=getattr(media, "live_video_media_id", None),
             dhash=getattr(media, "dhash", None),
