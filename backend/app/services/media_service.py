@@ -127,14 +127,12 @@ def list_user_media(
         query = query.filter(File.source_id == source_id)
 
     if exclude_source_id:
-        from sqlalchemy.orm import aliased
-        FileExcl = aliased(File)
-        excl_exists = exists().where(
-            FileExcl.media_id == Media.id,
-            FileExcl.source_id == exclude_source_id,
-            FileExcl.availability_status.notin_(INACTIVE_FILE_STATUSES)
+        excl_subq = db.query(File.media_id).filter(
+            File.source_id == exclude_source_id,
+            File.media_id.isnot(None),
+            File.availability_status.notin_(INACTIVE_FILE_STATUSES)
         )
-        query = query.filter(~excl_exists)
+        query = query.filter(~Media.id.in_(excl_subq))
 
     if folder:
         if folder == "(Radice)":
