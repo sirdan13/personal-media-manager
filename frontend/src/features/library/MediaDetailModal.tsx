@@ -34,6 +34,7 @@ interface MediaDetailModalProps {
   hasPrev?: boolean;
   hasNext?: boolean;
   onFavoriteChanged?: (mediaId: string, isFavorite: boolean) => void;
+  onMediaUpdated?: () => void;
 }
 
 export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
@@ -43,7 +44,8 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
   onNext,
   hasPrev = false,
   hasNext = false,
-  onFavoriteChanged
+  onFavoriteChanged,
+  onMediaUpdated
 }) => {
   const { toast } = useToast();
   const [data, setData] = useState<any | null>(null);
@@ -101,6 +103,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
           throw new Error(res.errors[0].error || 'Errore durante lo spostamento nel cestino');
         }
         toast.success(`"${f.filename}" spostato nel cestino .pmm_trash`);
+        if (onMediaUpdated) onMediaUpdated();
         onClose();
       } else {
         const res = await ApiClient.trashDuplicateFiles([f.id]);
@@ -110,6 +113,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
         toast.success(`Copia su "${f.source_name}" spostata nel cestino .pmm_trash`);
         const refreshed = await ApiClient.getMediaDetail(data.id);
         setData(refreshed);
+        if (onMediaUpdated) onMediaUpdated();
       }
     } catch (err) {
       toast.error((err as Error).message || 'Impossibile spostare nel cestino');
@@ -827,7 +831,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                       margin: 0
                     }}>
                       <HardDrive size={14} color="#38bdf8" />
-                      Copie Fisiche su Disco ({data.files?.length || 0})
+                      Copie Fisiche su Disco ({(data.files || []).filter((x: any) => x.availability_status !== 'trashed').length})
                     </h4>
                     {data.distinct_sources_count > 1 ? (
                       <span style={{
@@ -865,7 +869,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {data.files?.map((f: any) => {
+                    {(data.files || []).filter((x: any) => x.availability_status !== 'trashed').map((f: any) => {
                       const isOffline = f.source_status === 'offline';
                       const isMissing = f.availability_status === 'missing';
                       return (

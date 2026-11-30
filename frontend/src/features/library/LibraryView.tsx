@@ -2740,6 +2740,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             onFavoriteChanged={(id, isFav) => {
               setMediaList((prev) => prev.map((m) => m.id === id ? { ...m, is_favorite: isFav } : m));
             }}
+            onMediaUpdated={() => {
+              setReloadTick((t) => t + 1);
+            }}
           />
         );
       })()}
