@@ -308,6 +308,8 @@ def get_backup_plan_detail(
     plan_id: str,
     status_filter: Optional[str] = None,
     ready_only: bool = False,
+    sort_by: str = "date_desc",
+    search: Optional[str] = None,
     offset: int = 0,
     limit: int = 200,
 ) -> Dict[str, Any]:
@@ -373,10 +375,17 @@ def get_backup_plan_detail(
                 path_pattern=getattr(plan, "path_pattern", None) or "",
             )
 
+        search_q = (search or "").strip().lower()
+        filename_val = first_file.filename if first_file else it.media_id
+        if search_q:
+            hay = f"{filename_val} {dest_relative_path or ''}".lower()
+            if search_q not in hay:
+                continue
+
         enriched_items.append({
             "id": it.id,
             "media_id": it.media_id,
-            "filename": first_file.filename if first_file else it.media_id,
+            "filename": filename_val,
             "media_type": media_obj.media_type if media_obj else "image",
             "size_bytes": first_file.size_bytes if first_file and first_file.size_bytes else 0,
             "taken_at": media_obj.captured_at.isoformat() if media_obj and media_obj.captured_at else None,
@@ -392,6 +401,19 @@ def get_backup_plan_detail(
             "has_thumbnail": bool(media_obj and media_obj.thumbnail),
             "dest_relative_path": dest_relative_path,
         })
+
+    if sort_by == "size_desc":
+        enriched_items.sort(key=lambda x: -(x["size_bytes"] or 0))
+    elif sort_by == "size_asc":
+        enriched_items.sort(key=lambda x: (x["size_bytes"] or 0))
+    elif sort_by == "name_asc":
+        enriched_items.sort(key=lambda x: (x["filename"] or "").lower())
+    elif sort_by == "name_desc":
+        enriched_items.sort(key=lambda x: (x["filename"] or "").lower(), reverse=True)
+    elif sort_by == "date_asc":
+        enriched_items.sort(key=lambda x: (x["taken_at"] is None, x["taken_at"] or ""))
+    else:  # date_desc
+        enriched_items.sort(key=lambda x: (x["taken_at"] is not None, x["taken_at"] or ""), reverse=True)
 
     total_filtered = len(enriched_items)
     sliced = enriched_items[max(0, offset) : max(0, offset) + max(1, limit)]

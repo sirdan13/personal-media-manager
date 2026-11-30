@@ -883,11 +883,13 @@ export class ApiClient {
 
   public static async getBackupPlanDetail(
     planId: string,
-    params?: { status_filter?: string; ready_only?: boolean; offset?: number; limit?: number }
+    params?: { status_filter?: string; ready_only?: boolean; sort_by?: string; search?: string; offset?: number; limit?: number }
   ): Promise<BackupPlanDetailResponse> {
     const qs = new URLSearchParams();
     if (params?.status_filter) qs.set('status_filter', params.status_filter);
     if (params?.ready_only) qs.set('ready_only', 'true');
+    if (params?.sort_by) qs.set('sort_by', params.sort_by);
+    if (params?.search) qs.set('search', params.search);
     if (params?.offset !== undefined) qs.set('offset', String(params.offset));
     if (params?.limit !== undefined) qs.set('limit', String(params.limit));
     const q = qs.toString();

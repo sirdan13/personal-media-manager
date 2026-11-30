@@ -17,8 +17,10 @@ import {
   AlertTriangle,
   Copy,
   Image as ImageIcon,
-  Film
+  Film,
+  Search
 } from 'lucide-react';
+import { MediaDetailModal } from '../library/MediaDetailModal';
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -43,8 +45,20 @@ export const BackupPlansView: React.FC = () => {
   const [executingItemId, setExecutingItemId] = useState<string | null>(null);
 
   const [itemFilter, setItemFilter] = useState<'all' | 'ready' | 'pending' | 'completed' | 'error'>('all');
+  const [sortBy, setSortBy] = useState<'date_desc' | 'date_asc' | 'size_desc' | 'size_asc' | 'name_asc' | 'name_desc'>('size_desc');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const limit = 150;
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setOffset(0);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
   const [editingPath, setEditingPath] = useState(false);
   const [editStrategy, setEditStrategy] = useState<'mirror_source' | 'pattern'>('mirror_source');
@@ -79,10 +93,14 @@ export const BackupPlansView: React.FC = () => {
     }
     setLoadingDetail(true);
     try {
-      const params: { status_filter?: string; ready_only?: boolean; offset: number; limit: number } = {
+      const params: { status_filter?: string; ready_only?: boolean; sort_by?: string; search?: string; offset: number; limit: number } = {
+        sort_by: sortBy,
         offset,
         limit
       };
+      if (debouncedSearch) {
+        params.search = debouncedSearch;
+      }
       if (itemFilter === 'ready') {
         params.ready_only = true;
       } else if (itemFilter !== 'all') {
@@ -101,7 +119,7 @@ export const BackupPlansView: React.FC = () => {
     } finally {
       setLoadingDetail(false);
     }
-  }, [selectedPlanId, itemFilter, offset]);
+  }, [selectedPlanId, itemFilter, sortBy, debouncedSearch, offset]);
 
   useEffect(() => {
     loadPlans(false);
@@ -109,7 +127,7 @@ export const BackupPlansView: React.FC = () => {
 
   useEffect(() => {
     loadDetail();
-  }, [selectedPlanId, itemFilter, offset]);
+  }, [selectedPlanId, itemFilter, sortBy, debouncedSearch, offset]);
 
   const handleExecuteAllReady = async () => {
     if (!detail) return;
@@ -236,9 +254,9 @@ export const BackupPlansView: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: '20px', alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '270px minmax(0, 1fr)', gap: '18px', alignItems: 'start', width: '100%', maxWidth: '100%' }}>
           {/* Left column: Plans list */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
             {plans.map((p) => {
               const isSelected = p.id === selectedPlanId;
               const pct = p.total_items > 0 ? Math.round((p.completed_items / p.total_items) * 100) : 0;
@@ -318,9 +336,9 @@ export const BackupPlansView: React.FC = () => {
 
           {/* Right column: Selected plan detail */}
           {activePlan && (
-            <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
-                <div>
+            <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '18px', display: 'flex', flexDirection: 'column', gap: '14px', minWidth: 0, overflow: 'hidden' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', minWidth: 0 }}>
+                <div style={{ minWidth: 0, flex: '1 1 300px' }}>
                   <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>{activePlan.name}</h3>
                   {activePlan.description && (
                     <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#94a3b8' }}>{activePlan.description}</p>
@@ -479,32 +497,75 @@ export const BackupPlansView: React.FC = () => {
                 </div>
               )}
 
-              {/* Filter tabs */}
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderBottom: '1px solid #1e293b', paddingBottom: '10px' }}>
-                {[
-                  { id: 'all', label: `Tutti (${activePlan.total_items})` },
-                  { id: 'ready', label: `Pronti Ora (${activePlan.ready_now_count})` },
-                  { id: 'pending', label: `In Attesa (${activePlan.pending_items})` },
-                  { id: 'completed', label: `Completati (${activePlan.completed_items})` },
-                  { id: 'error', label: `Errori (${activePlan.error_items})` }
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => { setItemFilter(tab.id as any); setOffset(0); }}
+              {/* Filter tabs + Sort + Search */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', borderBottom: '1px solid #1e293b', paddingBottom: '10px' }}>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  {[
+                    { id: 'all', label: `Tutti (${activePlan.total_items})` },
+                    { id: 'ready', label: `Pronti Ora (${activePlan.ready_now_count})` },
+                    { id: 'pending', label: `In Attesa (${activePlan.pending_items})` },
+                    { id: 'completed', label: `Completati (${activePlan.completed_items})` },
+                    { id: 'error', label: `Errori (${activePlan.error_items})` }
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => { setItemFilter(tab.id as any); setOffset(0); }}
+                      style={{
+                        background: itemFilter === tab.id ? '#0284c7' : '#1e293b',
+                        color: itemFilter === tab.id ? 'white' : '#cbd5e1',
+                        border: 'none',
+                        borderRadius: '6px',
+                        padding: '6px 11px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                    <Search size={13} color="#64748b" style={{ position: 'absolute', left: '9px', pointerEvents: 'none' }} />
+                    <input
+                      type="text"
+                      value={searchInput}
+                      onChange={(e) => setSearchInput(e.target.value)}
+                      placeholder="Cerca file o percorso..."
+                      style={{
+                        background: '#020617',
+                        border: '1px solid #334155',
+                        borderRadius: '6px',
+                        padding: '5px 10px 5px 28px',
+                        color: '#f8fafc',
+                        fontSize: '12px',
+                        width: '175px'
+                      }}
+                    />
+                  </div>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => { setSortBy(e.target.value as any); setOffset(0); }}
                     style={{
-                      background: itemFilter === tab.id ? '#0284c7' : '#1e293b',
-                      color: itemFilter === tab.id ? 'white' : '#cbd5e1',
-                      border: 'none',
+                      background: '#020617',
+                      border: '1px solid #334155',
                       borderRadius: '6px',
-                      padding: '6px 12px',
+                      padding: '5px 8px',
+                      color: '#e2e8f0',
                       fontSize: '12px',
-                      fontWeight: 600,
                       cursor: 'pointer'
                     }}
                   >
-                    {tab.label}
-                  </button>
-                ))}
+                    <option value="size_desc">Dimensione (maggiore)</option>
+                    <option value="size_asc">Dimensione (minore)</option>
+                    <option value="date_desc">Data scatto (più recente)</option>
+                    <option value="date_asc">Data scatto (meno recente)</option>
+                    <option value="name_asc">Nome (A-Z)</option>
+                    <option value="name_desc">Nome (Z-A)</option>
+                  </select>
+                </div>
               </div>
 
               {/* Items table */}
@@ -515,50 +576,88 @@ export const BackupPlansView: React.FC = () => {
                   Nessun file corrisponde a questo filtro nel piano.
                 </div>
               ) : (
-                <div style={{ overflowX: 'auto' }}>
+                <div style={{ overflowX: 'auto', width: '100%' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
                     <thead>
                       <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
-                        <th style={{ padding: '8px 10px' }}>File</th>
-                        <th style={{ padding: '8px 10px' }}>Percorso Destinazione</th>
-                        <th style={{ padding: '8px 10px' }}>Dimensione</th>
-                        <th style={{ padding: '8px 10px' }}>Dischi Attuali</th>
-                        <th style={{ padding: '8px 10px' }}>Protezione</th>
-                        <th style={{ padding: '8px 10px' }}>Stato Piano</th>
-                        <th style={{ padding: '8px 10px', textAlign: 'right' }}>Azioni</th>
+                        <th style={{ padding: '8px 8px' }}>File</th>
+                        <th style={{ padding: '8px 8px' }}>Percorso Destinazione</th>
+                        <th style={{ padding: '8px 8px', whiteSpace: 'nowrap' }}>Dimensione</th>
+                        <th style={{ padding: '8px 8px', whiteSpace: 'nowrap' }}>Dischi</th>
+                        <th style={{ padding: '8px 8px', whiteSpace: 'nowrap' }}>Protezione</th>
+                        <th style={{ padding: '8px 8px', whiteSpace: 'nowrap' }}>Stato</th>
+                        <th style={{ padding: '8px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>Azioni</th>
                       </tr>
                     </thead>
                     <tbody>
                       {detail!.items.map((item) => (
-                        <tr key={item.id} style={{ borderBottom: '1px solid rgba(30, 41, 59, 0.7)' }}>
-                          <td style={{ padding: '8px 10px', color: '#f8fafc', fontWeight: 600 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              {item.media_type === 'video' ? <Film size={14} color="#38bdf8" /> : <ImageIcon size={14} color="#94a3b8" />}
-                              <span>{item.filename}</span>
-                            </div>
+                        <tr
+                          key={item.id}
+                          style={{ borderBottom: '1px solid rgba(30, 41, 59, 0.7)' }}
+                        >
+                          <td style={{ padding: '7px 8px', color: '#f8fafc', fontWeight: 600, maxWidth: '210px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedMediaId(item.media_id)}
+                              title="Apri anteprima e dettagli media"
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                background: 'transparent',
+                                border: 'none',
+                                color: '#f8fafc',
+                                fontWeight: 600,
+                                fontSize: '12px',
+                                padding: 0,
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                                maxWidth: '100%'
+                              }}
+                            >
+                              {item.has_thumbnail ? (
+                                <img
+                                  src={ApiClient.getThumbnailUrl(item.media_id)}
+                                  alt={item.filename}
+                                  loading="lazy"
+                                  style={{ width: '32px', height: '32px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0, background: '#020617' }}
+                                />
+                              ) : (
+                                <span style={{ width: '32px', height: '32px', borderRadius: '6px', background: '#1e293b', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                  {item.media_type === 'video' ? <Film size={14} color="#38bdf8" /> : <ImageIcon size={14} color="#94a3b8" />}
+                                </span>
+                              )}
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: 'underline', textDecorationColor: 'rgba(56, 189, 248, 0.35)' }}>
+                                {item.filename}
+                              </span>
+                            </button>
                           </td>
-                          <td style={{ padding: '8px 10px', color: '#38bdf8', fontFamily: 'monospace', fontSize: '11px' }}>
+                          <td
+                            title={item.dest_relative_path || ''}
+                            style={{ padding: '7px 8px', color: '#38bdf8', fontFamily: 'monospace', fontSize: '11px', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                          >
                             {item.dest_relative_path || '—'}
                           </td>
-                          <td style={{ padding: '8px 10px', color: '#cbd5e1' }}>{formatBytes(item.size_bytes)}</td>
-                          <td style={{ padding: '8px 10px', color: '#94a3b8' }}>
+                          <td style={{ padding: '7px 8px', color: '#cbd5e1', whiteSpace: 'nowrap' }}>{formatBytes(item.size_bytes)}</td>
+                          <td style={{ padding: '7px 8px', color: '#94a3b8', whiteSpace: 'nowrap' }}>
                             {item.source_names.join(', ') || '—'}
                           </td>
-                          <td style={{ padding: '8px 10px' }}>
+                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
                             <span style={{
                               padding: '2px 7px',
                               borderRadius: '999px',
                               fontSize: '11px',
                               fontWeight: 600,
+                              whiteSpace: 'nowrap',
                               background: item.protection_status === 'protected'
                                 ? 'rgba(34, 197, 94, 0.15)'
                                 : 'rgba(245, 158, 11, 0.15)',
                               color: item.protection_status === 'protected' ? '#4ade80' : '#fbbf24'
                             }}>
-                              {item.protection_status === 'protected' ? 'Protetto (2+ dischi)' : 'A rischio (1 disco)'}
+                              {item.protection_status === 'protected' ? 'Protetto' : 'A rischio'}
                             </span>
                           </td>
-                          <td style={{ padding: '8px 10px' }}>
+                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
                             {item.status === 'completed' ? (
                               <span style={{ color: '#4ade80', display: 'inline-flex', alignItems: 'center', gap: '4px', fontWeight: 600 }}>
                                 <CheckCircle2 size={13} /> Copiato
@@ -650,6 +749,24 @@ export const BackupPlansView: React.FC = () => {
           )}
         </div>
       )}
+
+      {selectedMediaId && (() => {
+        const itemsList = detail?.items || [];
+        const idx = itemsList.findIndex((it) => it.media_id === selectedMediaId);
+        const hasPrev = idx > 0;
+        const hasNext = idx >= 0 && idx < itemsList.length - 1;
+        return (
+          <MediaDetailModal
+            mediaId={selectedMediaId}
+            onClose={() => setSelectedMediaId(null)}
+            hasPrev={hasPrev}
+            hasNext={hasNext}
+            onPrev={() => hasPrev && setSelectedMediaId(itemsList[idx - 1].media_id)}
+            onNext={() => hasNext && setSelectedMediaId(itemsList[idx + 1].media_id)}
+            onMediaUpdated={() => loadDetail()}
+          />
+        );
+      })()}
     </div>
   );
 };

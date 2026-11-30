@@ -120,6 +120,8 @@ def get_plan_detail(
     plan_id: str,
     status_filter: Optional[str] = Query(None),
     ready_only: bool = Query(False),
+    sort_by: str = Query("date_desc"),
+    search: Optional[str] = Query(None),
     offset: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=1000),
     db: Session = Depends(get_db),
@@ -132,6 +134,8 @@ def get_plan_detail(
             plan_id=plan_id,
             status_filter=status_filter,
             ready_only=ready_only,
+            sort_by=sort_by,
+            search=search,
             offset=offset,
             limit=limit,
         )
