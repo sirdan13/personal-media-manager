@@ -835,12 +835,40 @@ export class ApiClient {
     name: string;
     target_source_id: string;
     target_subfolder?: string;
+    path_strategy?: 'mirror_source' | 'pattern';
+    path_pattern?: string;
     description?: string;
     media_ids?: string[];
     filter_params?: Record<string, any>;
   }): Promise<BackupPlanSummary> {
     return this.request<BackupPlanSummary>('/backup-plans', {
       method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  public static async suggestBackupPlanPath(payload: {
+    target_source_id: string;
+    media_ids?: string[];
+    filter_params?: Record<string, any>;
+  }): Promise<BackupPlanPathSuggestion> {
+    return this.request<BackupPlanPathSuggestion>('/backup-plans/suggest-path', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  }
+
+  public static async updateBackupPlan(
+    planId: string,
+    payload: {
+      name?: string;
+      target_subfolder?: string;
+      path_strategy?: 'mirror_source' | 'pattern';
+      path_pattern?: string;
+    }
+  ): Promise<BackupPlanSummary> {
+    return this.request<BackupPlanSummary>(`/backup-plans/${planId}`, {
+      method: 'PATCH',
       body: JSON.stringify(payload)
     });
   }
@@ -1032,6 +1060,8 @@ export interface BackupPlanSummary {
   target_source_name?: string | null;
   target_online: boolean;
   target_subfolder: string;
+  path_strategy: 'mirror_source' | 'pattern';
+  path_pattern: string;
   filter_snapshot?: Record<string, any> | null;
   total_items: number;
   completed_items: number;
@@ -1062,6 +1092,25 @@ export interface BackupPlanItemDetail {
   source_names: string[];
   online_source_names: string[];
   has_thumbnail: boolean;
+  dest_relative_path?: string | null;
+}
+
+export interface BackupPlanPathSuggestion {
+  target_source_id: string;
+  target_source_name: string;
+  recommended_strategy: 'mirror_source' | 'pattern';
+  recommended_subfolder: string;
+  recommended_pattern: string;
+  confidence: number;
+  reason: string;
+  sample_existing_paths: string[];
+  detected_patterns: Array<{ subfolder: string; pattern: string; count: number }>;
+  preview_examples: Array<{
+    filename: string;
+    src_path: string;
+    dest_path: string;
+    taken_at?: string | null;
+  }>;
 }
 
 export interface BackupPlanDetailResponse {

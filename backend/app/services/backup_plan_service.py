@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.entities import BackupPlan, BackupPlanItem, File, Media, Source
 from app.services.media_service import INACTIVE_FILE_STATUSES, compute_protection_status, list_user_media
-from app.services.source_service import backup_copy_to_source
+from app.services.source_service import backup_copy_to_source, resolve_backup_dest_rel
 
 
 def _utc_now() -> datetime:
@@ -199,6 +200,8 @@ def _reconcile_and_summarize_plans(
             "target_source_name": target_src.name if target_src else None,
             "target_online": target_online,
             "target_subfolder": plan.target_subfolder or "",
+            "path_strategy": getattr(plan, "path_strategy", None) or "mirror_source",
+            "path_pattern": getattr(plan, "path_pattern", None) or "",
             "filter_snapshot": filter_snapshot,
             "total_items": total_items,
             "completed_items": completed_items,
@@ -224,6 +227,8 @@ def create_backup_plan(
     name: str,
     target_source_id: str,
     target_subfolder: str = "",
+    path_strategy: str = "mirror_source",
+    path_pattern: str = "",
     description: Optional[str] = None,
     media_ids: Optional[List[str]] = None,
     filter_params: Optional[Dict[str, Any]] = None,
@@ -264,6 +269,8 @@ def create_backup_plan(
         description=(description or "").strip() or None,
         target_source_id=target_src.id,
         target_subfolder=(target_subfolder or "").strip(),
+        path_strategy=(path_strategy or "mirror_source").strip() or "mirror_source",
+        path_pattern=(path_pattern or "").strip(),
         filter_snapshot_json=json.dumps(filter_params) if filter_params is not None else None,
     )
     db.add(plan)
@@ -354,6 +361,16 @@ def get_backup_plan_detail(
                 camera_model = meta.get("Model") or meta.get("model")
             except Exception:
                 pass
+        dest_relative_path = None
+        if media_obj and first_file:
+            dest_relative_path = resolve_backup_dest_rel(
+                media=media_obj,
+                src_file=first_file,
+                target_subfolder=plan.target_subfolder or "",
+                path_strategy=getattr(plan, "path_strategy", None) or "mirror_source",
+                path_pattern=getattr(plan, "path_pattern", None) or "",
+            )
+
         enriched_items.append({
             "id": it.id,
             "media_id": it.media_id,
@@ -371,6 +388,7 @@ def get_backup_plan_detail(
             "source_names": source_names,
             "online_source_names": other_online_source_names,
             "has_thumbnail": bool(media_obj and media_obj.thumbnail),
+            "dest_relative_path": dest_relative_path,
         })
 
     total_filtered = len(enriched_items)
@@ -546,6 +564,8 @@ def execute_backup_plan(
         media_ids=ready_media_ids,
         target_source_id=plan.target_source_id,
         target_subfolder=plan.target_subfolder or "",
+        path_strategy=getattr(plan, "path_strategy", None) or "mirror_source",
+        path_pattern=getattr(plan, "path_pattern", None) or "",
     )
 
     copied_media_ids = {
@@ -582,4 +602,232 @@ def execute_backup_plan(
         "copied_bytes": copy_result.get("copied_bytes", 0),
         "errors": copy_result.get("errors", []),
         "plan": updated_summaries[0],
+    }
+
+
+def update_backup_plan(
+    db: Session,
+    user_id: str,
+    plan_id: str,
+    name: Optional[str] = None,
+    target_subfolder: Optional[str] = None,
+    path_strategy: Optional[str] = None,
+    path_pattern: Optional[str] = None,
+) -> Dict[str, Any]:
+    plan = (
+        db.query(BackupPlan)
+        .filter(BackupPlan.id == plan_id, BackupPlan.user_id == user_id)
+        .first()
+    )
+    if not plan:
+        raise ValueError("Piano di backup non trovato.")
+
+    if name is not None and name.strip():
+        plan.name = name.strip()
+    if target_subfolder is not None:
+        plan.target_subfolder = target_subfolder.strip()
+    if path_strategy is not None and path_strategy in ("mirror_source", "pattern"):
+        plan.path_strategy = path_strategy
+    if path_pattern is not None:
+        plan.path_pattern = path_pattern.strip()
+
+    plan.updated_at = _utc_now()
+    db.commit()
+    db.refresh(plan)
+    summaries, _, _, _, _, _ = _reconcile_and_summarize_plans(db, user_id, [plan])
+    return summaries[0]
+
+
+_RE_YYYY_MM = re.compile(r"^((?:19|20)\d{2})-(0[1-9]|1[0-2])$")
+_RE_YYYY = re.compile(r"^((?:19|20)\d{2})$")
+_RE_MM = re.compile(r"^(0[1-9]|1[0-2])$")
+_RE_YYYY_MM_DD = re.compile(r"^((?:19|20)\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+
+
+def suggest_destination_convention(
+    db: Session,
+    user_id: str,
+    target_source_id: str,
+    media_ids: Optional[List[str]] = None,
+    filter_params: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Analyzes existing indexed paths on target_source_id using heuristics to detect
+    folder naming conventions (e.g. 'DL iPhone/YYYY-MM/file') and builds live
+    destination path previews for sample media.
+    """
+    target_src = (
+        db.query(Source)
+        .filter(Source.id == target_source_id, Source.user_id == user_id)
+        .first()
+    )
+    if not target_src:
+        raise ValueError("Disco di destinazione non trovato.")
+
+    rows = (
+        db.query(File.relative_path)
+        .filter(
+            File.source_id == target_source_id,
+            File.availability_status.notin_(INACTIVE_FILE_STATUSES),
+        )
+        .limit(50000)
+        .all()
+    )
+
+    total_files = len(rows)
+    combo_counts: Dict[Tuple[str, str], int] = defaultdict(int)
+    combo_samples: Dict[Tuple[str, str], List[str]] = defaultdict(list)
+    max_year = 0
+
+    for (rel_path,) in rows:
+        norm = (rel_path or "").replace("\\", "/").strip("/")
+        parts = norm.split("/")
+        if len(parts) < 2:
+            continue
+        dirs = parts[:-1]
+
+        matched_key: Optional[Tuple[str, str]] = None
+        for idx, seg in enumerate(dirs):
+            m_ym = _RE_YYYY_MM.match(seg)
+            if m_ym:
+                yr = int(m_ym.group(1))
+                max_year = max(max_year, yr)
+                # Check if previous dir is YYYY (e.g. 2024/2024-03)
+                if idx > 0 and _RE_YYYY.match(dirs[idx - 1]):
+                    prefix = "/".join(dirs[: idx - 1])
+                    matched_key = (prefix, "{yyyy}/{yyyy-mm}/{filename}")
+                else:
+                    prefix = "/".join(dirs[:idx])
+                    matched_key = (prefix, "{yyyy-mm}/{filename}")
+                break
+
+            m_ymd = _RE_YYYY_MM_DD.match(seg)
+            if m_ymd:
+                yr = int(m_ymd.group(1))
+                max_year = max(max_year, yr)
+                prefix = "/".join(dirs[:idx])
+                matched_key = (prefix, "{yyyy}-{mm}-{dd}/{filename}")
+                break
+
+            m_y = _RE_YYYY.match(seg)
+            if m_y:
+                yr = int(m_y.group(1))
+                max_year = max(max_year, yr)
+                if idx + 1 < len(dirs) and _RE_MM.match(dirs[idx + 1]):
+                    prefix = "/".join(dirs[:idx])
+                    matched_key = (prefix, "{yyyy}/{mm}/{filename}")
+                elif idx + 1 < len(dirs) and _RE_YYYY_MM.match(dirs[idx + 1]):
+                    prefix = "/".join(dirs[:idx])
+                    matched_key = (prefix, "{yyyy}/{yyyy-mm}/{filename}")
+                else:
+                    prefix = "/".join(dirs[:idx])
+                    matched_key = (prefix, "{yyyy}/{filename}")
+                break
+
+        if matched_key:
+            combo_counts[matched_key] += 1
+            if len(combo_samples[matched_key]) < 3:
+                combo_samples[matched_key].append(norm)
+
+    if combo_counts:
+        sorted_combos = sorted(combo_counts.items(), key=lambda kv: (-kv[1], kv[0][0]))
+        (top_prefix, top_pattern), top_count = sorted_combos[0]
+        confidence = round(top_count / max(1, total_files), 2)
+        recommended_strategy = "pattern"
+        recommended_subfolder = top_prefix
+        recommended_pattern = top_pattern
+        prefix_label = f"{top_prefix}/" if top_prefix else ""
+        pattern_label = top_pattern.replace("/{filename}", "").replace("{filename}", "")
+        year_note = f" (fino al {max_year})" if max_year else ""
+        reason = (
+            f"Su {target_src.name}, {top_count:,} file su {total_files:,} seguono la struttura "
+            f"'{prefix_label}{pattern_label}'{year_note}."
+        )
+        sample_existing_paths = combo_samples[(top_prefix, top_pattern)]
+        detected_patterns = [
+            {
+                "subfolder": pref,
+                "pattern": pat,
+                "count": cnt,
+            }
+            for (pref, pat), cnt in sorted_combos[:5]
+        ]
+    else:
+        recommended_strategy = "mirror_source"
+        recommended_subfolder = ""
+        recommended_pattern = "{yyyy-mm}/{filename}"
+        confidence = 0.0
+        reason = (
+            f"Nessuna convenzione per data rilevata su {target_src.name} ({total_files:,} file indicizzati). "
+            "Puoi mantenere la struttura originale o scegliere un modello (es. {yyyy-mm})."
+        )
+        sample_existing_paths = [r[0] for r in rows[:3]]
+        detected_patterns = []
+
+    # Build live preview examples for up to 3 media items
+    preview_ids: List[str] = []
+    if media_ids:
+        preview_ids = media_ids[:3]
+    elif filter_params is not None:
+        # Take a tiny slice using list_user_media
+        sample_media = list_user_media(
+            db=db,
+            user_id=user_id,
+            limit=3,
+            include_total=False,
+            media_type=filter_params.get("media_type"),
+            source_id=filter_params.get("source_id"),
+            exclude_source_id=filter_params.get("exclude_source_id"),
+            folder=filter_params.get("folder"),
+            search=filter_params.get("search"),
+            album_id=filter_params.get("album_id"),
+            tag_id=filter_params.get("tag_id"),
+            month_key=filter_params.get("month_key"),
+            is_favorite=filter_params.get("is_favorite"),
+            protection_status=filter_params.get("protection_status"),
+            camera_make=filter_params.get("camera_make"),
+            camera_model=filter_params.get("camera_model"),
+            lens_model=filter_params.get("lens_model"),
+            extension=filter_params.get("extension"),
+            date_from=filter_params.get("date_from"),
+            date_to=filter_params.get("date_to"),
+            has_gps=filter_params.get("has_gps"),
+            is_live_photo=filter_params.get("is_live_photo"),
+        )
+        preview_ids = [m.id for m in sample_media]
+
+    preview_examples: List[Dict[str, Any]] = []
+    if preview_ids:
+        media_map = _load_media_map(db, user_id, preview_ids)
+        files_map = _load_active_files_by_media(db, preview_ids)
+        for mid in preview_ids:
+            m_obj = media_map.get(mid)
+            f_list = files_map.get(mid, [])
+            if m_obj and f_list:
+                f0 = f_list[0]
+                dest_rel = resolve_backup_dest_rel(
+                    media=m_obj,
+                    src_file=f0,
+                    target_subfolder=recommended_subfolder,
+                    path_strategy=recommended_strategy,
+                    path_pattern=recommended_pattern,
+                )
+                preview_examples.append({
+                    "filename": f0.filename,
+                    "src_path": f0.relative_path,
+                    "dest_path": dest_rel,
+                    "taken_at": m_obj.captured_at.isoformat() if m_obj.captured_at else None,
+                })
+
+    return {
+        "target_source_id": target_src.id,
+        "target_source_name": target_src.name,
+        "recommended_strategy": recommended_strategy,
+        "recommended_subfolder": recommended_subfolder,
+        "recommended_pattern": recommended_pattern,
+        "confidence": confidence,
+        "reason": reason,
+        "sample_existing_paths": sample_existing_paths,
+        "detected_patterns": detected_patterns,
+        "preview_examples": preview_examples,
     }

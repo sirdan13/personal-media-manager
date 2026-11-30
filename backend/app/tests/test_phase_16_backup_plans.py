@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+from datetime import datetime, timezone
 from app.models.entities import File, Media, Source, User
 
 
@@ -121,3 +122,106 @@ def test_backup_plans_full_lifecycle(client, db, auth_headers, tmp_path):
     res_del = client.delete(f"/api/v1/backup-plans/{plan_id}", headers=auth_headers)
     assert res_del.status_code == 200
     assert client.get("/api/v1/backup-plans", headers=auth_headers).json()["plans"] == []
+
+
+def test_backup_plan_path_convention_detection_and_pattern_copy(client, db, auth_headers, tmp_path):
+    user = db.query(User).filter(User.email == "test@example.com").first()
+    assert user is not None
+
+    disk_src = tmp_path / "macbook"
+    disk_tgt = tmp_path / "toshiba_006"
+    disk_src.mkdir()
+    disk_tgt.mkdir()
+
+    src = Source(user_id=user.id, name="MacBook", root_path=str(disk_src), source_type="local_folder")
+    tgt = Source(user_id=user.id, name="006_Toshiba", root_path=str(disk_tgt), source_type="local_folder")
+    db.add_all([src, tgt])
+    db.flush()
+
+    # Seed existing indexed files on target disk following 'DL iPhone/YYYY-MM/file'
+    for idx, ym in enumerate(["2022-12", "2023-08", "2024-11"]):
+        h = _sha256_bytes(f"existing-{idx}".encode())
+        m_ex = Media(user_id=user.id, canonical_sha256=h, media_type="image")
+        db.add(m_ex)
+        db.flush()
+        db.add(
+            File(
+                media_id=m_ex.id,
+                source_id=tgt.id,
+                filename=f"OLD_{idx}.JPG",
+                relative_path=f"DL iPhone/{ym}/OLD_{idx}.JPG",
+                extension="jpg",
+                mime_type="image/jpeg",
+                size_bytes=10,
+                sha256=h,
+                availability_status="available",
+            )
+        )
+
+    # New 2025 photo on MacBook in an arbitrary source path
+    (disk_src / "Desktop" / "Export").mkdir(parents=True, exist_ok=True)
+    p_new = disk_src / "Desktop" / "Export" / "IMG_2025.JPG"
+    d_new = b"new-2025-iphone-photo"
+    p_new.write_bytes(d_new)
+    h_new = _sha256_bytes(d_new)
+    m_new = Media(
+        user_id=user.id,
+        canonical_sha256=h_new,
+        media_type="image",
+        captured_at=datetime(2025, 3, 14, 10, 30, tzinfo=timezone.utc),
+    )
+    db.add(m_new)
+    db.flush()
+    db.add(
+        File(
+            media_id=m_new.id,
+            source_id=src.id,
+            filename="IMG_2025.JPG",
+            relative_path="Desktop/Export/IMG_2025.JPG",
+            extension="jpg",
+            mime_type="image/jpeg",
+            size_bytes=len(d_new),
+            sha256=h_new,
+            availability_status="available",
+        )
+    )
+    db.commit()
+
+    # 1. Suggest path convention
+    res_sug = client.post(
+        "/api/v1/backup-plans/suggest-path",
+        headers=auth_headers,
+        json={"target_source_id": tgt.id, "media_ids": [m_new.id]},
+    )
+    assert res_sug.status_code == 200, res_sug.text
+    sug = res_sug.json()
+    assert sug["recommended_strategy"] == "pattern"
+    assert sug["recommended_subfolder"] == "DL iPhone"
+    assert sug["recommended_pattern"] == "{yyyy-mm}/{filename}"
+    assert sug["preview_examples"][0]["dest_path"] == "DL iPhone/2025-03/IMG_2025.JPG"
+
+    # 2. Create plan with detected pattern
+    res_plan = client.post(
+        "/api/v1/backup-plans",
+        headers=auth_headers,
+        json={
+            "name": "iPhone 2025",
+            "target_source_id": tgt.id,
+            "target_subfolder": sug["recommended_subfolder"],
+            "path_strategy": sug["recommended_strategy"],
+            "path_pattern": sug["recommended_pattern"],
+            "media_ids": [m_new.id],
+        },
+    )
+    assert res_plan.status_code == 200, res_plan.text
+    plan_id = res_plan.json()["id"]
+
+    # Detail shows computed dest_relative_path
+    detail = client.get(f"/api/v1/backup-plans/{plan_id}", headers=auth_headers).json()
+    assert detail["items"][0]["dest_relative_path"] == "DL iPhone/2025-03/IMG_2025.JPG"
+
+    # 3. Execute and verify physical file lands in DL iPhone/2025-03/IMG_2025.JPG
+    res_exec = client.post(f"/api/v1/backup-plans/{plan_id}/execute", headers=auth_headers, json={})
+    assert res_exec.status_code == 200, res_exec.text
+    assert res_exec.json()["copied_count"] == 1
+    assert os.path.exists(disk_tgt / "DL iPhone" / "2025-03" / "IMG_2025.JPG")

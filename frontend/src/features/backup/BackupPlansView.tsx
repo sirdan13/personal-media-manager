@@ -46,6 +46,12 @@ export const BackupPlansView: React.FC = () => {
   const [offset, setOffset] = useState(0);
   const limit = 150;
 
+  const [editingPath, setEditingPath] = useState(false);
+  const [editStrategy, setEditStrategy] = useState<'mirror_source' | 'pattern'>('mirror_source');
+  const [editSubfolder, setEditSubfolder] = useState('');
+  const [editPattern, setEditPattern] = useState('{yyyy-mm}/{filename}');
+  const [savingPath, setSavingPath] = useState(false);
+
   const loadPlans = useCallback(async (preserveSelection = true) => {
     setLoadingPlans(true);
     try {
@@ -318,7 +324,95 @@ export const BackupPlansView: React.FC = () => {
                     {activePlan.target_subfolder && (
                       <span>Sottocartella: <code>{activePlan.target_subfolder}</code></span>
                     )}
+                    <span>
+                      Regola percorso:{' '}
+                      <code style={{ color: '#38bdf8' }}>
+                        {activePlan.path_strategy === 'pattern'
+                          ? `${activePlan.target_subfolder ? `${activePlan.target_subfolder}/` : ''}${activePlan.path_pattern || '{yyyy-mm}/{filename}'}`
+                          : 'Struttura originale sorgente'}
+                      </code>
+                    </span>
+                    <button
+                      onClick={() => {
+                        setEditStrategy(activePlan.path_strategy || 'mirror_source');
+                        setEditSubfolder(activePlan.target_subfolder || '');
+                        setEditPattern(activePlan.path_pattern || '{yyyy-mm}/{filename}');
+                        setEditingPath((v) => !v);
+                      }}
+                      style={{
+                        background: '#1e293b',
+                        border: '1px solid #334155',
+                        color: '#e2e8f0',
+                        borderRadius: '6px',
+                        padding: '2px 8px',
+                        fontSize: '11px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {editingPath ? 'Chiudi' : 'Modifica Percorso'}
+                    </button>
                   </div>
+
+                  {editingPath && (
+                    <div style={{ marginTop: '10px', background: '#020617', border: '1px solid #334155', borderRadius: '8px', padding: '12px', display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '3px' }}>Strategia</label>
+                        <select
+                          value={editStrategy}
+                          onChange={(e) => setEditStrategy(e.target.value as 'mirror_source' | 'pattern')}
+                          style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px' }}
+                        >
+                          <option value="pattern">Modello Data</option>
+                          <option value="mirror_source">Struttura Sorgente</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '3px' }}>Cartella base</label>
+                        <input
+                          type="text"
+                          value={editSubfolder}
+                          onChange={(e) => setEditSubfolder(e.target.value)}
+                          placeholder="es. DL iPhone"
+                          style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', width: '140px' }}
+                        />
+                      </div>
+                      {editStrategy === 'pattern' && (
+                        <div>
+                          <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '3px' }}>Modello</label>
+                          <input
+                            type="text"
+                            value={editPattern}
+                            onChange={(e) => setEditPattern(e.target.value)}
+                            placeholder="{yyyy-mm}/{filename}"
+                            style={{ background: '#0f172a', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', padding: '5px 8px', fontSize: '12px', fontFamily: 'monospace', width: '190px' }}
+                          />
+                        </div>
+                      )}
+                      <button
+                        disabled={savingPath}
+                        onClick={async () => {
+                          setSavingPath(true);
+                          try {
+                            await ApiClient.updateBackupPlan(activePlan.id, {
+                              path_strategy: editStrategy,
+                              target_subfolder: editSubfolder.trim(),
+                              path_pattern: editPattern.trim()
+                            });
+                            toast.success('Regola percorso aggiornata!');
+                            setEditingPath(false);
+                            await loadDetail();
+                          } catch (err) {
+                            toast.error((err as Error).message);
+                          } finally {
+                            setSavingPath(false);
+                          }
+                        }}
+                        style={{ background: '#0284c7', border: 'none', color: 'white', borderRadius: '6px', padding: '6px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        {savingPath ? 'Salvo...' : 'Salva'}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -417,6 +511,7 @@ export const BackupPlansView: React.FC = () => {
                     <thead>
                       <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
                         <th style={{ padding: '8px 10px' }}>File</th>
+                        <th style={{ padding: '8px 10px' }}>Percorso Destinazione</th>
                         <th style={{ padding: '8px 10px' }}>Dimensione</th>
                         <th style={{ padding: '8px 10px' }}>Dischi Attuali</th>
                         <th style={{ padding: '8px 10px' }}>Protezione</th>
@@ -432,6 +527,9 @@ export const BackupPlansView: React.FC = () => {
                               {item.media_type === 'video' ? <Film size={14} color="#38bdf8" /> : <ImageIcon size={14} color="#94a3b8" />}
                               <span>{item.filename}</span>
                             </div>
+                          </td>
+                          <td style={{ padding: '8px 10px', color: '#38bdf8', fontFamily: 'monospace', fontSize: '11px' }}>
+                            {item.dest_relative_path || '—'}
                           </td>
                           <td style={{ padding: '8px 10px', color: '#cbd5e1' }}>{formatBytes(item.size_bytes)}</td>
                           <td style={{ padding: '8px 10px', color: '#94a3b8' }}>

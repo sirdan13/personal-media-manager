@@ -290,6 +290,8 @@ class BackupPlan(Base):
     description = Column(Text, nullable=True)
     target_source_id = Column(String(36), ForeignKey("sources.id", ondelete="SET NULL"), nullable=True, index=True)
     target_subfolder = Column(String(500), nullable=False, default="")
+    path_strategy = Column(String(30), nullable=False, default="mirror_source")  # mirror_source | pattern
+    path_pattern = Column(String(500), nullable=False, default="")
     filter_snapshot_json = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)

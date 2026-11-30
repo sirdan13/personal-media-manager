@@ -15,7 +15,22 @@ class BackupPlanCreateRequest(BaseModel):
     name: str
     target_source_id: str
     target_subfolder: str = ""
+    path_strategy: str = "mirror_source"
+    path_pattern: str = ""
     description: Optional[str] = None
+    media_ids: Optional[List[str]] = None
+    filter_params: Optional[Dict[str, Any]] = None
+
+
+class BackupPlanUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    target_subfolder: Optional[str] = None
+    path_strategy: Optional[str] = None
+    path_pattern: Optional[str] = None
+
+
+class BackupPlanSuggestPathRequest(BaseModel):
+    target_source_id: str
     media_ids: Optional[List[str]] = None
     filter_params: Optional[Dict[str, Any]] = None
 
@@ -50,11 +65,52 @@ def create_plan(
             name=payload.name,
             target_source_id=payload.target_source_id,
             target_subfolder=payload.target_subfolder,
+            path_strategy=payload.path_strategy,
+            path_pattern=payload.path_pattern,
             description=payload.description,
             media_ids=payload.media_ids,
             filter_params=payload.filter_params,
         )
         return plan
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/suggest-path")
+def suggest_path_convention(
+    payload: BackupPlanSuggestPathRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return backup_plan_service.suggest_destination_convention(
+            db=db,
+            user_id=current_user.id,
+            target_source_id=payload.target_source_id,
+            media_ids=payload.media_ids,
+            filter_params=payload.filter_params,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.patch("/{plan_id}")
+def update_plan(
+    plan_id: str,
+    payload: BackupPlanUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return backup_plan_service.update_backup_plan(
+            db=db,
+            user_id=current_user.id,
+            plan_id=plan_id,
+            name=payload.name,
+            target_subfolder=payload.target_subfolder,
+            path_strategy=payload.path_strategy,
+            path_pattern=payload.path_pattern,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

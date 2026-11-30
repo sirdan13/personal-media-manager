@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { ApiClient, BackupPlanSummary } from '../../services/api';
+import { ApiClient, BackupPlanPathSuggestion, BackupPlanSummary } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import {
   Search,
@@ -140,6 +140,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [newPlanName, setNewPlanName] = useState<string>('');
   const [newPlanTargetSourceId, setNewPlanTargetSourceId] = useState<string>('');
   const [newPlanSubfolder, setNewPlanSubfolder] = useState<string>('');
+  const [newPlanPathStrategy, setNewPlanPathStrategy] = useState<'mirror_source' | 'pattern'>('mirror_source');
+  const [newPlanPathPattern, setNewPlanPathPattern] = useState<string>('{yyyy-mm}/{filename}');
+  const [pathSuggestion, setPathSuggestion] = useState<BackupPlanPathSuggestion | null>(null);
+  const [loadingPathSuggestion, setLoadingPathSuggestion] = useState<boolean>(false);
   const [savingBackupPlan, setSavingBackupPlan] = useState<boolean>(false);
 
   const buildCurrentFilterParams = () => ({
@@ -164,6 +168,27 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     sort_by: sortBy || undefined
   });
 
+  const fetchPathSuggestion = async (targetId: string, mode: 'filter' | 'selection') => {
+    if (!targetId) return;
+    setLoadingPathSuggestion(true);
+    try {
+      const suggestion = await ApiClient.suggestBackupPlanPath({
+        target_source_id: targetId,
+        ...(mode === 'selection'
+          ? { media_ids: Array.from(selectedIds).slice(0, 3) }
+          : { filter_params: buildCurrentFilterParams() })
+      });
+      setPathSuggestion(suggestion);
+      setNewPlanPathStrategy(suggestion.recommended_strategy);
+      setNewPlanSubfolder(suggestion.recommended_subfolder || '');
+      setNewPlanPathPattern(suggestion.recommended_pattern || '{yyyy-mm}/{filename}');
+    } catch {
+      setPathSuggestion(null);
+    } finally {
+      setLoadingPathSuggestion(false);
+    }
+  };
+
   const openBackupPlanModal = async (mode: 'filter' | 'selection') => {
     setBackupPlanMode(mode);
     setBackupPlanTargetMode('new');
@@ -172,9 +197,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       ? `Backup${cameraMake ? ` ${cameraMake}` : ''}${exclName ? ` -> ${exclName}` : ''}`
       : `Backup selezione (${selectedIds.size} file)`;
     setNewPlanName(defaultName.trim());
-    setNewPlanTargetSourceId(excludeSourceId || (sources[0]?.id ?? ''));
+    const initialTarget = excludeSourceId || (sources[0]?.id ?? '');
+    setNewPlanTargetSourceId(initialTarget);
     setNewPlanSubfolder('');
+    setPathSuggestion(null);
     setBackupPlanModalOpen(true);
+    if (initialTarget) {
+      fetchPathSuggestion(initialTarget, mode);
+    }
     try {
       const res = await ApiClient.getBackupPlans();
       setExistingBackupPlans(res.plans || []);
@@ -210,6 +240,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           name: newPlanName.trim(),
           target_source_id: newPlanTargetSourceId,
           target_subfolder: newPlanSubfolder.trim(),
+          path_strategy: newPlanPathStrategy,
+          path_pattern: newPlanPathPattern.trim(),
           ...payload
         });
         toast.success(`Piano "${created.name}" creato con ${created.total_items} file!`);
@@ -3027,7 +3059,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   </label>
                   <select
                     value={newPlanTargetSourceId}
-                    onChange={(e) => setNewPlanTargetSourceId(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewPlanTargetSourceId(val);
+                      fetchPathSuggestion(val, backupPlanMode);
+                    }}
                     style={{
                       width: '100%',
                       background: '#020617',
@@ -3046,25 +3082,152 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   </select>
                 </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '5px' }}>
-                    Sottocartella di destinazione (opzionale)
-                  </label>
-                  <input
-                    type="text"
-                    value={newPlanSubfolder}
-                    onChange={(e) => setNewPlanSubfolder(e.target.value)}
-                    placeholder="es. Backup_Apple (vuoto = mantiene struttura relativa)"
-                    style={{
-                      width: '100%',
-                      background: '#020617',
-                      border: '1px solid #334155',
-                      borderRadius: '8px',
-                      padding: '8px 10px',
-                      color: '#f8fafc',
-                      fontSize: '13px'
-                    }}
-                  />
+                {/* Heuristic path suggestion */}
+                <div style={{ background: '#020617', border: '1px solid #1e293b', borderRadius: '10px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#e2e8f0' }}>
+                      Struttura Cartelle su Destinazione
+                    </span>
+                    {loadingPathSuggestion && (
+                      <span style={{ fontSize: '11px', color: '#38bdf8' }}>Analisi disco...</span>
+                    )}
+                  </div>
+
+                  {pathSuggestion && (
+                    <div style={{ fontSize: '11px', color: pathSuggestion.confidence > 0 ? '#6ee7b7' : '#94a3b8', background: pathSuggestion.confidence > 0 ? 'rgba(16, 185, 129, 0.08)' : 'rgba(148, 163, 184, 0.08)', border: `1px solid ${pathSuggestion.confidence > 0 ? 'rgba(16, 185, 129, 0.25)' : '#1e293b'}`, borderRadius: '6px', padding: '8px' }}>
+                      {pathSuggestion.reason}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setNewPlanPathStrategy('pattern')}
+                      style={{
+                        flex: 1,
+                        padding: '6px 8px',
+                        borderRadius: '6px',
+                        border: newPlanPathStrategy === 'pattern' ? '1px solid #38bdf8' : '1px solid #334155',
+                        background: newPlanPathStrategy === 'pattern' ? 'rgba(56, 189, 248, 0.15)' : '#0f172a',
+                        color: newPlanPathStrategy === 'pattern' ? '#7dd3fc' : '#cbd5e1',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Segui Modello Data
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewPlanPathStrategy('mirror_source')}
+                      style={{
+                        flex: 1,
+                        padding: '6px 8px',
+                        borderRadius: '6px',
+                        border: newPlanPathStrategy === 'mirror_source' ? '1px solid #38bdf8' : '1px solid #334155',
+                        background: newPlanPathStrategy === 'mirror_source' ? 'rgba(56, 189, 248, 0.15)' : '#0f172a',
+                        color: newPlanPathStrategy === 'mirror_source' ? '#7dd3fc' : '#cbd5e1',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Mantieni Struttura Sorgente
+                    </button>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px' }}>
+                      Cartella Base su Destinazione (opzionale)
+                    </label>
+                    <input
+                      type="text"
+                      value={newPlanSubfolder}
+                      onChange={(e) => setNewPlanSubfolder(e.target.value)}
+                      placeholder="es. DL iPhone"
+                      style={{
+                        width: '100%',
+                        background: '#0f172a',
+                        border: '1px solid #334155',
+                        borderRadius: '6px',
+                        padding: '6px 9px',
+                        color: '#f8fafc',
+                        fontSize: '12px'
+                      }}
+                    />
+                  </div>
+
+                  {newPlanPathStrategy === 'pattern' && (
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', color: '#94a3b8', marginBottom: '4px' }}>
+                        Modello Percorso
+                      </label>
+                      <input
+                        type="text"
+                        value={newPlanPathPattern}
+                        onChange={(e) => setNewPlanPathPattern(e.target.value)}
+                        placeholder="{yyyy-mm}/{filename}"
+                        style={{
+                          width: '100%',
+                          background: '#0f172a',
+                          border: '1px solid #334155',
+                          borderRadius: '6px',
+                          padding: '6px 9px',
+                          color: '#f8fafc',
+                          fontSize: '12px',
+                          fontFamily: 'monospace'
+                        }}
+                      />
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px' }}>
+                        {['{yyyy-mm}/{filename}', '{yyyy}/{mm}/{filename}', '{yyyy}/{yyyy-mm}/{filename}', '{make}/{yyyy-mm}/{filename}'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setNewPlanPathPattern(preset)}
+                            style={{
+                              background: newPlanPathPattern === preset ? '#0284c7' : '#1e293b',
+                              color: '#e2e8f0',
+                              border: 'none',
+                              borderRadius: '4px',
+                              padding: '2px 6px',
+                              fontSize: '10px',
+                              cursor: 'pointer',
+                              fontFamily: 'monospace'
+                            }}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {pathSuggestion && pathSuggestion.preview_examples && pathSuggestion.preview_examples.length > 0 && newPlanPathStrategy === 'pattern' && (
+                    <div style={{ fontSize: '11px', color: '#94a3b8', borderTop: '1px solid #1e293b', paddingTop: '6px' }}>
+                      <div style={{ marginBottom: '3px', fontWeight: 600 }}>Esempio percorso risultante:</div>
+                      {pathSuggestion.preview_examples.slice(0, 2).map((ex, i) => {
+                        const dt = ex.taken_at ? new Date(ex.taken_at) : null;
+                        const yyyy = dt ? String(dt.getFullYear()) : 'Senza_Data';
+                        const mm = dt ? String(dt.getMonth() + 1).padStart(2, '0') : '00';
+                        const dd = dt ? String(dt.getDate()).padStart(2, '0') : '00';
+                        const rendered = (newPlanPathPattern || '{yyyy-mm}/{filename}')
+                          .replace('{yyyy-mm}', dt ? `${yyyy}-${mm}` : 'Senza_Data')
+                          .replace('{yyyy/mm}', dt ? `${yyyy}/${mm}` : 'Senza_Data')
+                          .replace('{yyyy}', yyyy)
+                          .replace('{mm}', mm)
+                          .replace('{dd}', dd)
+                          .replace('{filename}', ex.filename);
+                        const fullPreview = newPlanSubfolder.trim()
+                          ? `${newPlanSubfolder.trim().replace(/^\/+|\/+$/g, '')}/${rendered}`
+                          : rendered;
+                        return (
+                          <div key={i} style={{ fontFamily: 'monospace', fontSize: '10px', color: '#38bdf8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            → {fullPreview}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </>
             ) : (

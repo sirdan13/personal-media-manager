@@ -89,6 +89,19 @@ def run_db_migrations(target_engine):
         except Exception as e:
             print("Migration warning (files):", e)
 
+        # Check backup_plans table
+        try:
+            res = conn.execute(text("PRAGMA table_info(backup_plans)"))
+            cols = [row[1] for row in res.fetchall()]
+            if cols:
+                if "path_strategy" not in cols:
+                    conn.execute(text("ALTER TABLE backup_plans ADD COLUMN path_strategy VARCHAR(30) NOT NULL DEFAULT 'mirror_source'"))
+                if "path_pattern" not in cols:
+                    conn.execute(text("ALTER TABLE backup_plans ADD COLUMN path_pattern VARCHAR(500) NOT NULL DEFAULT ''"))
+                conn.commit()
+        except Exception as e:
+            print("Migration warning (backup_plans):", e)
+
 def get_db():
     db: Session = SessionLocal()
     try:

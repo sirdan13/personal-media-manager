@@ -395,12 +395,80 @@ def compare_sources(
         "missing_items": gap["missing_items"]
     }
 
+def resolve_backup_dest_rel(
+    media: Media,
+    src_file: File,
+    target_subfolder: str = "",
+    path_strategy: str = "mirror_source",
+    path_pattern: str = "",
+) -> str:
+    """Computes the destination relative path for a backup copy."""
+    clean_sub = (target_subfolder or "").replace("\\", "/").strip("/")
+    filename = os.path.basename(src_file.filename or src_file.relative_path)
+
+    if path_strategy == "pattern" and (path_pattern or "").strip():
+        dt = (
+            media.captured_at
+            or src_file.captured_at
+            or src_file.filesystem_modified_at
+            or src_file.filesystem_created_at
+        )
+        if dt is not None:
+            yyyy = f"{dt.year:04d}"
+            mm = f"{dt.month:02d}"
+            dd = f"{dt.day:02d}"
+            yyyy_mm = f"{yyyy}-{mm}"
+            yyyy_slash_mm = f"{yyyy}/{mm}"
+        else:
+            yyyy = "Senza_Data"
+            mm = "00"
+            dd = "00"
+            yyyy_mm = "Senza_Data"
+            yyyy_slash_mm = "Senza_Data"
+
+        make_val = "Altro"
+        if src_file.metadata_json:
+            try:
+                import json as _json
+                meta = _json.loads(src_file.metadata_json)
+                raw_make = (meta.get("Make") or meta.get("make") or "").strip()
+                if raw_make:
+                    make_val = raw_make.replace("/", "_").replace("\\", "_")
+            except Exception:
+                pass
+
+        pat = (path_pattern or "").replace("\\", "/").strip("/")
+        if "{filename}" not in pat:
+            pat = f"{pat}/{{filename}}" if pat else "{filename}"
+
+        rendered = (
+            pat.replace("{yyyy-mm}", yyyy_mm)
+            .replace("{yyyy/mm}", yyyy_slash_mm)
+            .replace("{yyyy}", yyyy)
+            .replace("{mm}", mm)
+            .replace("{dd}", dd)
+            .replace("{make}", make_val)
+            .replace("{filename}", filename)
+        )
+        # Sanitize any accidental path traversal segments
+        parts = [p for p in rendered.split("/") if p and p not in (".", "..")]
+        rel = "/".join(parts) if parts else filename
+        if clean_sub and not rel.startswith(f"{clean_sub}/"):
+            return f"{clean_sub}/{rel}"
+        return rel
+
+    clean_rel = src_file.relative_path.replace("\\", "/").lstrip("/")
+    return f"{clean_sub}/{clean_rel}" if clean_sub else clean_rel
+
+
 def backup_copy_to_source(
     db: Session,
     user_id: str,
     media_ids: List[str],
     target_source_id: str,
-    target_subfolder: str = ""
+    target_subfolder: str = "",
+    path_strategy: str = "mirror_source",
+    path_pattern: str = "",
 ) -> Dict[str, Any]:
     """
     Copies physical files for selected media_ids from any online source onto target_source_id,
@@ -466,8 +534,13 @@ def backup_copy_to_source(
             errors.append({"media_id": m_id, "error": "Nessuna copia sorgente online trovata su disco."})
             continue
 
-        clean_rel = src_file_obj.relative_path.replace("\\", "/").lstrip("/")
-        dest_rel = f"{clean_sub}/{clean_rel}" if clean_sub else clean_rel
+        dest_rel = resolve_backup_dest_rel(
+            media=media,
+            src_file=src_file_obj,
+            target_subfolder=clean_sub,
+            path_strategy=path_strategy,
+            path_pattern=path_pattern,
+        )
 
         # Resolve safe destination path inside target_source.root_path
         real_root = os.path.realpath(target_source.root_path)
