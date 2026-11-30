@@ -225,3 +225,74 @@ def test_backup_plan_path_convention_detection_and_pattern_copy(client, db, auth
     assert res_exec.status_code == 200, res_exec.text
     assert res_exec.json()["copied_count"] == 1
     assert os.path.exists(disk_tgt / "DL iPhone" / "2025-03" / "IMG_2025.JPG")
+
+
+def test_multi_and_exclude_camera_makes_filter_and_plan(client, db, auth_headers, tmp_path):
+    user = db.query(User).filter(User.email == "test@example.com").first()
+    assert user is not None
+
+    disk = tmp_path / "src_disk"
+    disk.mkdir()
+    src = Source(user_id=user.id, name="MainDisk", root_path=str(disk), source_type="local_folder")
+    tgt = Source(user_id=user.id, name="BackupDisk", root_path=str(tmp_path / "tgt"), source_type="local_folder")
+    db.add_all([src, tgt])
+    db.flush()
+
+    samples = [
+        ("apple.jpg", {"Make": "Apple"}),
+        ("nikon1.nef", {"Make": "NIKON"}),
+        ("nikon2.nef", {"Make": "NIKON CORPORATION"}),
+        ("sony.jpg", {"Make": "SONY"}),
+        ("nomake.mov", {}),  # e.g. video/screenshot without Make
+    ]
+    for fname, meta in samples:
+        h = _sha256_bytes(fname.encode())
+        m = Media(user_id=user.id, canonical_sha256=h, media_type="image")
+        db.add(m)
+        db.flush()
+        db.add(
+            File(
+                media_id=m.id,
+                source_id=src.id,
+                filename=fname,
+                relative_path=fname,
+                extension=fname.split(".")[-1],
+                mime_type="image/jpeg",
+                size_bytes=10,
+                sha256=h,
+                metadata_json=json.dumps(meta),
+                availability_status="available",
+            )
+        )
+    db.commit()
+
+    # Include Apple + SONY
+    res_inc = client.get(
+        "/api/v1/media?camera_makes=Apple&camera_makes=SONY",
+        headers=auth_headers,
+    )
+    assert res_inc.status_code == 200
+    inc_names = {it["primary_filename"] for it in res_inc.json()}
+    assert inc_names == {"apple.jpg", "sony.jpg"}
+
+    # Exclude NIKON & NIKON CORPORATION (must keep apple, sony, AND nomake.mov!)
+    res_exc = client.get(
+        "/api/v1/media?exclude_camera_makes=NIKON&exclude_camera_makes=NIKON%20CORPORATION",
+        headers=auth_headers,
+    )
+    assert res_exc.status_code == 200
+    exc_names = {it["primary_filename"] for it in res_exc.json()}
+    assert exc_names == {"apple.jpg", "sony.jpg", "nomake.mov"}
+
+    # Save Backup Plan using exclude_camera_makes
+    res_plan = client.post(
+        "/api/v1/backup-plans",
+        headers=auth_headers,
+        json={
+            "name": "Tutto tranne Nikon",
+            "target_source_id": tgt.id,
+            "filter_params": {"exclude_camera_makes": ["NIKON", "NIKON CORPORATION"]},
+        },
+    )
+    assert res_plan.status_code == 200, res_plan.text
+    assert res_plan.json()["total_items"] == 3

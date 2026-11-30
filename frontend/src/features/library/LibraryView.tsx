@@ -121,7 +121,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [onlyFavorites, setOnlyFavorites] = useState<boolean>(initialFavorite);
   const [mediaType, setMediaType] = useState<string>(initialType === 'all' ? '' : initialType);
   const [protectionStatus, setProtectionStatus] = useState<string>('');
-  const [cameraMake, setCameraMake] = useState<string>('');
+  const [cameraMakes, setCameraMakes] = useState<string[]>([]);
+  const [cameraMakeMode, setCameraMakeMode] = useState<'include' | 'exclude'>('include');
+  const [makeSearch, setMakeSearch] = useState<string>('');
   const [cameraModel, setCameraModel] = useState<string>('');
   const [lensModel, setLensModel] = useState<string>('');
   const [extensionFilter, setExtensionFilter] = useState<string>('');
@@ -157,7 +159,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     month_key: selectedMonthKey || undefined,
     is_favorite: onlyFavorites ? true : undefined,
     protection_status: protectionStatus || undefined,
-    camera_make: cameraMake || undefined,
+    camera_makes: cameraMakeMode === 'include' && cameraMakes.length > 0 ? cameraMakes : undefined,
+    exclude_camera_makes: cameraMakeMode === 'exclude' && cameraMakes.length > 0 ? cameraMakes : undefined,
     camera_model: cameraModel || undefined,
     lens_model: lensModel || undefined,
     extension: extensionFilter || undefined,
@@ -193,8 +196,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     setBackupPlanMode(mode);
     setBackupPlanTargetMode('new');
     const exclName = excludeSourceId ? sources.find((s) => s.id === excludeSourceId)?.name : '';
+    const makeLabel = cameraMakes.length > 0
+      ? (cameraMakeMode === 'exclude' ? ` (no ${cameraMakes.join(', ')})` : ` ${cameraMakes.join(', ')}`)
+      : '';
     const defaultName = mode === 'filter'
-      ? `Backup${cameraMake ? ` ${cameraMake}` : ''}${exclName ? ` -> ${exclName}` : ''}`
+      ? `Backup${makeLabel}${exclName ? ` -> ${exclName}` : ''}`
       : `Backup selezione (${selectedIds.size} file)`;
     setNewPlanName(defaultName.trim());
     const initialTarget = excludeSourceId || (sources[0]?.id ?? '');
@@ -449,7 +455,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           monthKey: selectedMonthKey || undefined,
           isFavorite: onlyFavorites ? true : undefined,
           protectionStatus: protectionStatus || undefined,
-          cameraMake: cameraMake || undefined,
+          cameraMakes: cameraMakeMode === 'include' && cameraMakes.length > 0 ? cameraMakes : undefined,
+          excludeCameraMakes: cameraMakeMode === 'exclude' && cameraMakes.length > 0 ? cameraMakes : undefined,
           cameraModel: cameraModel || undefined,
           lensModel: lensModel || undefined,
           extension: extensionFilter || undefined,
@@ -486,7 +493,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     fetchMedia();
     return () => controller.abort();
-  }, [mediaType, selectedSource, excludeSourceId, selectedFolder, debouncedSearch, selectedAlbum, selectedTag, selectedMonthKey, onlyFavorites, protectionStatus, cameraMake, cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos, geoFilter, sortBy, offset, effectiveLimit, reloadTick]);
+  }, [mediaType, selectedSource, excludeSourceId, selectedFolder, debouncedSearch, selectedAlbum, selectedTag, selectedMonthKey, onlyFavorites, protectionStatus, cameraMakes, cameraMakeMode, cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos, geoFilter, sortBy, offset, effectiveLimit, reloadTick]);
 
   const handleFilterChange = () => {
     setOffset(0);
@@ -1700,7 +1707,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
           {/* Advanced Filters Modal Button */}
           {(() => {
-            const advCount = [cameraMake, cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos ? '1' : '', excludeSourceId].filter(Boolean).length;
+            const advCount = [cameraMakes.length > 0 ? '1' : '', cameraModel, lensModel, extensionFilter, dateFrom, dateTo, hasGps, onlyLivePhotos ? '1' : '', excludeSourceId].filter(Boolean).length;
             return (
               <button
                 type="button"
@@ -1764,7 +1771,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       </div>
 
       {/* Active Advanced Filter Chips */}
-      {(cameraMake || cameraModel || lensModel || extensionFilter || dateFrom || dateTo || hasGps || onlyLivePhotos || selectedFolder || excludeSourceId) && (
+      {(cameraMakes.length > 0 || cameraModel || lensModel || extensionFilter || dateFrom || dateTo || hasGps || onlyLivePhotos || selectedFolder || excludeSourceId) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
           {excludeSourceId && (
             <span style={{ fontSize: '11px', background: 'rgba(244, 63, 94, 0.16)', border: '1px solid rgba(244, 63, 94, 0.45)', color: '#fda4af', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
@@ -1772,10 +1779,20 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <button type="button" onClick={() => { setExcludeSourceId(''); handleFilterChange(); }} style={{ background: 'transparent', border: 'none', color: '#fda4af', cursor: 'pointer', padding: 0, display: 'inline-flex' }}><X size={12} /></button>
             </span>
           )}
-          {cameraMake && (
-            <span style={{ fontSize: '11px', background: 'rgba(168, 85, 247, 0.16)', border: '1px solid rgba(168, 85, 247, 0.45)', color: '#e9d5ff', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Camera size={12} /> Produttore: <strong>{cameraMake}</strong>
-              <button type="button" onClick={() => { setCameraMake(''); handleFilterChange(); }} style={{ background: 'transparent', border: 'none', color: '#e9d5ff', cursor: 'pointer', padding: 0, display: 'inline-flex' }}><X size={12} /></button>
+          {cameraMakes.length > 0 && (
+            <span style={{
+              fontSize: '11px',
+              background: cameraMakeMode === 'exclude' ? 'rgba(244, 63, 94, 0.16)' : 'rgba(168, 85, 247, 0.16)',
+              border: cameraMakeMode === 'exclude' ? '1px solid rgba(244, 63, 94, 0.45)' : '1px solid rgba(168, 85, 247, 0.45)',
+              color: cameraMakeMode === 'exclude' ? '#fda4af' : '#e9d5ff',
+              padding: '4px 10px',
+              borderRadius: '999px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px'
+            }}>
+              <Camera size={12} /> {cameraMakeMode === 'exclude' ? 'Esclusi produttori:' : 'Produttori:'} <strong>{cameraMakes.join(', ')}</strong>
+              <button type="button" onClick={() => { setCameraMakes([]); handleFilterChange(); }} style={{ background: 'transparent', border: 'none', color: cameraMakeMode === 'exclude' ? '#fda4af' : '#e9d5ff', cursor: 'pointer', padding: 0, display: 'inline-flex' }}><X size={12} /></button>
             </span>
           )}
           {cameraModel && (
@@ -2748,21 +2765,108 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             </div>
 
             <div style={{ padding: '20px', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
-              {/* Produttore */}
-              <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#94a3b8', marginBottom: '6px' }}>
-                  Produttore Fotocamera / Telefono
-                </label>
-                <select
-                  value={cameraMake}
-                  onChange={(e) => { setCameraMake(e.target.value); setCameraModel(''); handleFilterChange(); }}
-                  style={{ width: '100%', background: '#0f172a', border: '1px solid #334155', borderRadius: '8px', padding: '8px 10px', color: 'white', fontSize: '13px' }}
-                >
-                  <option value="">Tutti i produttori ({filterOptions.makes.length})</option>
-                  {filterOptions.makes.map((mk) => (
-                    <option key={mk} value={mk}>{mk}</option>
-                  ))}
-                </select>
+              {/* Produttore (Multi-select / Escludi con checkbox) */}
+              <div style={{ gridColumn: '1 / -1', background: '#0f172a', border: '1px solid #334155', borderRadius: '10px', padding: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                  <label style={{ fontSize: '11px', fontWeight: 700, color: '#cbd5e1' }}>
+                    Produttore Fotocamera / Telefono ({cameraMakes.length > 0 ? `${cameraMakes.length} selezionati` : `Tutti · ${filterOptions.makes.length}`})
+                  </label>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => { setCameraMakeMode('include'); setCameraModel(''); handleFilterChange(); }}
+                      style={{
+                        padding: '4px 9px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        background: cameraMakeMode === 'include' ? '#7c3aed' : '#1e293b',
+                        color: cameraMakeMode === 'include' ? 'white' : '#94a3b8'
+                      }}
+                    >
+                      Includi selezionati
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setCameraMakeMode('exclude'); setCameraModel(''); handleFilterChange(); }}
+                      style={{
+                        padding: '4px 9px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        background: cameraMakeMode === 'exclude' ? '#e11d48' : '#1e293b',
+                        color: cameraMakeMode === 'exclude' ? 'white' : '#94a3b8'
+                      }}
+                    >
+                      Escludi selezionati
+                    </button>
+                    {cameraMakes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => { setCameraMakes([]); setCameraModel(''); handleFilterChange(); }}
+                        style={{ background: 'transparent', border: '1px solid #334155', color: '#94a3b8', borderRadius: '6px', padding: '3px 8px', fontSize: '11px', cursor: 'pointer' }}
+                      >
+                        Azzera
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  value={makeSearch}
+                  onChange={(e) => setMakeSearch(e.target.value)}
+                  placeholder="Cerca produttore (es. Nikon, Apple, Sony)..."
+                  style={{ width: '100%', background: '#020617', border: '1px solid #1e293b', borderRadius: '6px', padding: '6px 9px', color: 'white', fontSize: '12px', marginBottom: '8px' }}
+                />
+
+                <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '6px' }}>
+                  {filterOptions.makes
+                    .filter((mk) => !makeSearch.trim() || mk.toLowerCase().includes(makeSearch.trim().toLowerCase()))
+                    .map((mk) => {
+                      const checked = cameraMakes.includes(mk);
+                      return (
+                        <label
+                          key={mk}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '7px',
+                            fontSize: '12px',
+                            color: checked ? (cameraMakeMode === 'exclude' ? '#fda4af' : '#e9d5ff') : '#cbd5e1',
+                            background: checked
+                              ? (cameraMakeMode === 'exclude' ? 'rgba(225, 29, 72, 0.14)' : 'rgba(124, 58, 237, 0.18)')
+                              : 'rgba(2, 6, 23, 0.45)',
+                            border: `1px solid ${checked ? (cameraMakeMode === 'exclude' ? 'rgba(244, 63, 94, 0.45)' : 'rgba(168, 85, 247, 0.45)') : '#1e293b'}`,
+                            borderRadius: '6px',
+                            padding: '5px 8px',
+                            cursor: 'pointer',
+                            userSelect: 'none'
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setCameraMakes((prev) =>
+                                prev.includes(mk) ? prev.filter((x) => x !== mk) : [...prev, mk]
+                              );
+                              setCameraModel('');
+                              handleFilterChange();
+                            }}
+                            style={{ accentColor: cameraMakeMode === 'exclude' ? '#e11d48' : '#7c3aed', cursor: 'pointer' }}
+                          />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={mk}>
+                            {mk}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
               </div>
 
               {/* Modello */}
@@ -2777,10 +2881,14 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                 >
                   <option value="">Tutti i modelli</option>
                   {filterOptions.models
-                    .filter((m) => !cameraMake || m.make.toLowerCase() === cameraMake.toLowerCase())
+                    .filter((m) => {
+                      if (cameraMakes.length === 0) return true;
+                      const match = cameraMakes.some((mk) => mk.toLowerCase() === m.make.toLowerCase());
+                      return cameraMakeMode === 'include' ? match : !match;
+                    })
                     .map((m) => (
                       <option key={`${m.make}-${m.model}`} value={m.model}>
-                        {m.model}{!cameraMake && m.make ? ` (${m.make})` : ''}
+                        {m.model}{cameraMakes.length === 0 && m.make ? ` (${m.make})` : ''}
                       </option>
                     ))}
                 </select>
@@ -2899,7 +3007,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setCameraMake('');
+                  setCameraMakes([]);
+                  setCameraMakeMode('include');
+                  setMakeSearch('');
                   setCameraModel('');
                   setLensModel('');
                   setExtensionFilter('');

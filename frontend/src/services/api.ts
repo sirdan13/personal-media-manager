@@ -298,6 +298,8 @@ export class ApiClient {
     isFavorite?: boolean;
     protectionStatus?: string;
     cameraMake?: string;
+    cameraMakes?: string[];
+    excludeCameraMakes?: string[];
     cameraModel?: string;
     lensModel?: string;
     extension?: string;
@@ -325,6 +327,12 @@ export class ApiClient {
     if (params.isFavorite !== undefined) q.set('is_favorite', String(params.isFavorite));
     if (params.protectionStatus) q.set('protection_status', params.protectionStatus);
     if (params.cameraMake) q.set('camera_make', params.cameraMake);
+    if (params.cameraMakes && params.cameraMakes.length > 0) {
+      params.cameraMakes.forEach((mk) => q.append('camera_makes', mk));
+    }
+    if (params.excludeCameraMakes && params.excludeCameraMakes.length > 0) {
+      params.excludeCameraMakes.forEach((mk) => q.append('exclude_camera_makes', mk));
+    }
     if (params.cameraModel) q.set('camera_model', params.cameraModel);
     if (params.lensModel) q.set('lens_model', params.lensModel);
     if (params.extension) q.set('extension', params.extension);

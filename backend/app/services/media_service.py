@@ -71,6 +71,8 @@ def list_user_media(
     is_favorite: Optional[bool] = None,
     protection_status: Optional[str] = None,
     camera_make: Optional[str] = None,
+    camera_makes: Optional[List[str]] = None,
+    exclude_camera_makes: Optional[List[str]] = None,
     camera_model: Optional[str] = None,
     lens_model: Optional[str] = None,
     extension: Optional[str] = None,
@@ -180,12 +182,22 @@ def list_user_media(
     if lon_min is not None and lon_max is not None:
         query = query.filter(Media.longitude >= lon_min, Media.longitude <= lon_max)
 
-    if camera_make:
+    if camera_make or camera_makes or exclude_camera_makes:
         make_expr = func.lower(func.coalesce(
             func.json_extract(File.metadata_json, "$.make"),
             func.json_extract(File.metadata_json, "$.Make")
         ))
-        query = query.filter(make_expr == camera_make.strip().lower())
+        if camera_makes:
+            lowered = [m.strip().lower() for m in camera_makes if m and m.strip()]
+            if lowered:
+                query = query.filter(make_expr.in_(lowered))
+        elif camera_make:
+            query = query.filter(make_expr == camera_make.strip().lower())
+
+        if exclude_camera_makes:
+            excl = [m.strip().lower() for m in exclude_camera_makes if m and m.strip()]
+            if excl:
+                query = query.filter(or_(make_expr.is_(None), make_expr.notin_(excl)))
 
     if camera_model:
         model_expr = func.lower(func.coalesce(
