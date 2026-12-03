@@ -34,6 +34,7 @@ export const ScansView: React.FC<ScansViewProps> = ({ selectedSourceForScan, onS
   const [isScanning, setIsScanning] = useState(false);
   const [progress, setProgress] = useState<ScanProgress | null>(null);
   const [activeServerScanJob, setActiveServerScanJob] = useState<any | null>(null);
+  const [targetSubfolder, setTargetSubfolder] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const engineRef = useRef<ScannerEngine | null>(null);
@@ -89,9 +90,16 @@ export const ScansView: React.FC<ScansViewProps> = ({ selectedSourceForScan, onS
   const handleStartServerScan = async (backfillOnly = false) => {
     if (!selectedSourceId) return;
     try {
-      const job = await ApiClient.startServerScan(selectedSourceId, backfillOnly);
+      const sub = !backfillOnly && targetSubfolder.trim() ? targetSubfolder.trim() : undefined;
+      const job = await ApiClient.startServerScan(selectedSourceId, backfillOnly, sub);
       setActiveServerScanJob(job);
-      toast.success(backfillOnly ? 'Rigenerazione miniature avviata in background!' : 'Scansione completa avviata dal server!');
+      toast.success(
+        backfillOnly
+          ? 'Rigenerazione miniature avviata in background!'
+          : sub
+            ? `Scansione sottocartella "${sub}" avviata dal server!`
+            : 'Scansione completa avviata dal server!'
+      );
       await loadHistory();
     } catch (err) {
       toast.error((err as Error).message);
@@ -350,6 +358,27 @@ export const ScansView: React.FC<ScansViewProps> = ({ selectedSourceForScan, onS
                 Questa fonte è accessibile localmente sul server in: <code style={{ color: '#38bdf8' }}>{selectedSource?.root_path}</code>.
                 Puoi lanciare la scansione in background indipendente dal browser con estrazione EXIF avanzata e frame video.
               </p>
+              <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <label style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 600 }}>
+                  Sottocartella (opzionale):
+                </label>
+                <input
+                  type="text"
+                  value={targetSubfolder}
+                  onChange={(e) => setTargetSubfolder(e.target.value)}
+                  disabled={Boolean(activeServerScanJob)}
+                  placeholder="es. 2024 o Vacanze/2023 (vuoto = tutto il disco)"
+                  style={{
+                    background: '#0f172a',
+                    border: '1px solid #334155',
+                    borderRadius: '6px',
+                    padding: '5px 9px',
+                    color: '#f8fafc',
+                    fontSize: '12px',
+                    width: '290px'
+                  }}
+                />
+              </div>
             </div>
 
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -371,7 +400,8 @@ export const ScansView: React.FC<ScansViewProps> = ({ selectedSourceForScan, onS
                   gap: '6px'
                 }}
               >
-                <Play size={14} fill="black" /> Avvia Scansione Completa dal Server
+                <Play size={14} fill="black" />{' '}
+                {targetSubfolder.trim() ? `Scansiona "${targetSubfolder.trim()}"` : 'Avvia Scansione Completa dal Server'}
               </button>
 
               <button

@@ -76,6 +76,7 @@ def get_scan_status(
 
 class ServerScanRequest(BaseModel):
     backfill_thumbnails_only: bool = False
+    target_subfolder: Optional[str] = None
 
 @router.post("/{source_id}/server-scan", response_model=ScanJobOut, status_code=status.HTTP_201_CREATED)
 def trigger_server_scan(
@@ -86,7 +87,14 @@ def trigger_server_scan(
 ):
     from app.services.local_scanner_service import start_server_scan
     backfill = payload.backfill_thumbnails_only if payload else False
-    job = start_server_scan(db, current_user.id, source_id, backfill_thumbnails_only=backfill)
+    target_sub = payload.target_subfolder if payload else None
+    job = start_server_scan(
+        db,
+        current_user.id,
+        source_id,
+        backfill_thumbnails_only=backfill,
+        target_subfolder=target_sub,
+    )
     return ScanJobOut.model_validate(job)
 
 @router.post("/{scan_id}/cancel", response_model=ScanJobOut)

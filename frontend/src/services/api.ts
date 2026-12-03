@@ -236,10 +236,17 @@ export class ApiClient {
     return this.request<any>(`/scans/${scanId}`);
   }
 
-  public static async startServerScan(sourceId: string, backfillThumbnailsOnly = false) {
+  public static async startServerScan(
+    sourceId: string,
+    backfillThumbnailsOnly = false,
+    targetSubfolder?: string
+  ) {
     return this.request<any>(`/scans/${sourceId}/server-scan`, {
       method: 'POST',
-      body: JSON.stringify({ backfill_thumbnails_only: backfillThumbnailsOnly })
+      body: JSON.stringify({
+        backfill_thumbnails_only: backfillThumbnailsOnly,
+        ...(targetSubfolder ? { target_subfolder: targetSubfolder } : {})
+      })
     });
   }
 

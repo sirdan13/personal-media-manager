@@ -2,7 +2,7 @@ import os
 import io
 import base64
 import json
-from typing import Optional
+from typing import Dict, Optional
 from datetime import datetime, timezone
 from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
@@ -15,7 +15,9 @@ def process_scan_batch(
     db: Session,
     user_id: str,
     scan_id: str,
-    batch_data: ScanBatchRequest
+    batch_data: ScanBatchRequest,
+    run_live_photo_link: bool = True,
+    raw_thumbnails: Optional[Dict[str, bytes]] = None,
 ) -> ScanBatchResponse:
     job = get_scan_job(db, user_id, scan_id)
     source_id = job.source_id
@@ -53,6 +55,31 @@ def process_scan_batch(
         except Exception as e:
             print(f"Batch geocoding warning: {e}")
 
+    # Batch-preload existing Media, File, and Thumbnail records to avoid N+1 queries
+    valid_items = [
+        it for it in batch_data.items
+        if not (it.extension and it.extension.lower() in IGNORED_EXTENSIONS)
+    ]
+    batch_shas = list({it.sha256 for it in valid_items if it.sha256})
+    batch_rels = list({it.relative_path for it in valid_items if it.relative_path})
+
+    media_by_sha: Dict[str, Media] = {}
+    if batch_shas:
+        for m in db.query(Media).filter(Media.user_id == user_id, Media.canonical_sha256.in_(batch_shas)).all():
+            media_by_sha[m.canonical_sha256] = m
+
+    files_by_rel: Dict[str, File] = {}
+    if batch_rels:
+        for f in db.query(File).filter(File.source_id == source_id, File.relative_path.in_(batch_rels)).all():
+            files_by_rel[f.relative_path] = f
+
+    existing_thumb_media_ids = set()
+    if media_by_sha:
+        m_ids = [m.id for m in media_by_sha.values()]
+        existing_thumb_media_ids = {
+            r[0] for r in db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(m_ids)).all()
+        }
+
     for item in batch_data.items:
         try:
             # Ignore sidecar and non-media system files
@@ -60,10 +87,7 @@ def process_scan_batch(
                 continue
 
             # 1. Check if logical Media exists for this user and hash
-            media = db.query(Media).filter(
-                Media.user_id == user_id,
-                Media.canonical_sha256 == item.sha256
-            ).first()
+            media = media_by_sha.get(item.sha256)
 
             lat = item.metadata_json.get("latitude") if item.metadata_json else None
             lon = item.metadata_json.get("longitude") if item.metadata_json else None
@@ -92,6 +116,7 @@ def process_scan_batch(
                 )
                 db.add(media)
                 db.flush() # Flush to get media.id
+                media_by_sha[item.sha256] = media
                 new_media_count += 1
             else:
                 # Media already exists -> this new file instance is a duplicate/additional copy!
@@ -109,10 +134,7 @@ def process_scan_batch(
                         media.place_name = place
 
             # 2. Check if File record already exists for this source and path (Idempotency)
-            existing_file = db.query(File).filter(
-                File.source_id == source_id,
-                File.relative_path == item.relative_path
-            ).first()
+            existing_file = files_by_rel.get(item.relative_path)
 
             meta_str = json.dumps(item.metadata_json) if item.metadata_json else None
 
@@ -164,10 +186,21 @@ def process_scan_batch(
                     last_seen_at=now
                 )
                 db.add(new_file)
+                files_by_rel[item.relative_path] = new_file
 
             # 3. Store Thumbnail on disk if provided and not yet stored
-            if item.thumbnail_base64:
-                save_thumbnail(db, media.id, item.sha256, item.thumbnail_base64, profile=thumb_profile)
+            raw_thumb = raw_thumbnails.get(item.relative_path) if raw_thumbnails else None
+            if (raw_thumb or item.thumbnail_base64) and media.id not in existing_thumb_media_ids:
+                save_thumbnail(
+                    db,
+                    media.id,
+                    item.sha256,
+                    item.thumbnail_base64 or "",
+                    profile=thumb_profile,
+                    raw_bytes_override=raw_thumb,
+                    media_obj=media,
+                )
+                existing_thumb_media_ids.add(media.id)
 
             processed_count += 1
             if batch_data.checkpoint_path:
@@ -191,12 +224,13 @@ def process_scan_batch(
             failed=len(batch_data.items)
         )
 
-    # Link any newly discovered Live Photo pairs
-    try:
-        touched_dirs = {os.path.dirname(item.relative_path or "") for item in batch_data.items}
-        link_live_photos_for_user(db, user_id, source_id=source_id, directories=touched_dirs)
-    except Exception as e:
-        print(f"Live photo linking warning: {e}")
+    # Link any newly discovered Live Photo pairs (skipped per-batch when caller runs it once at scan end)
+    if run_live_photo_link:
+        try:
+            touched_dirs = {os.path.dirname(item.relative_path or "") for item in batch_data.items}
+            link_live_photos_for_user(db, user_id, source_id=source_id, directories=touched_dirs)
+        except Exception as e:
+            print(f"Live photo linking warning: {e}")
 
     return ScanBatchResponse(
         processed=processed_count,
@@ -255,23 +289,33 @@ def link_live_photos_for_user(
 
     return linked_count
 
-def save_thumbnail(db: Session, media_id: str, sha256: str, thumbnail_base64: str, profile: str = "balanced"):
-    # Check if thumbnail already saved in DB
-    existing_thumb = db.query(Thumbnail).filter(Thumbnail.media_id == media_id).first()
-    if existing_thumb:
-        return
-
+def save_thumbnail(
+    db: Session,
+    media_id: str,
+    sha256: str,
+    thumbnail_base64: str,
+    profile: str = "balanced",
+    raw_bytes_override: Optional[bytes] = None,
+    media_obj: Optional[Media] = None,
+):
     # Check if thumbnail already added to current session (pending in db.new)
     for obj in db.new:
         if isinstance(obj, Thumbnail) and getattr(obj, "media_id", None) == media_id:
             return
 
-    try:
-        # Strip data URL prefix if present (e.g. data:image/...;base64,...)
-        if "," in thumbnail_base64:
-            thumbnail_base64 = thumbnail_base64.split(",", 1)[1]
+    if media_obj is None:
+        existing_thumb = db.query(Thumbnail).filter(Thumbnail.media_id == media_id).first()
+        if existing_thumb:
+            return
 
-        raw_bytes = base64.b64decode(thumbnail_base64)
+    try:
+        if raw_bytes_override is not None:
+            raw_bytes = raw_bytes_override
+        else:
+            # Strip data URL prefix if present (e.g. data:image/...;base64,...)
+            if "," in thumbnail_base64:
+                thumbnail_base64 = thumbnail_base64.split(",", 1)[1]
+            raw_bytes = base64.b64decode(thumbnail_base64)
 
         # Profile parameters
         prof = settings.THUMBNAIL_PROFILES.get(profile, settings.THUMBNAIL_PROFILES["balanced"])
@@ -295,7 +339,7 @@ def save_thumbnail(db: Session, media_id: str, sha256: str, thumbnail_base64: st
             webp_bytes = buf.getvalue()
 
         # Update media dhash
-        media = db.query(Media).filter(Media.id == media_id).first()
+        media = media_obj or db.query(Media).filter(Media.id == media_id).first()
         if media:
             media.dhash = dhash_str
         
