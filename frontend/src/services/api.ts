@@ -70,6 +70,28 @@ export class ApiClient {
     return this.request<any[]>('/sources');
   }
 
+  public static async browseSource(
+    sourceId: string,
+    params?: {
+      path?: string;
+      compare_source_id?: string;
+      search?: string;
+      sort_by?: string;
+      offset?: number;
+      limit?: number;
+    }
+  ): Promise<BrowseSourceResponse> {
+    const qs = new URLSearchParams();
+    if (params?.path) qs.set('path', params.path);
+    if (params?.compare_source_id) qs.set('compare_source_id', params.compare_source_id);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.sort_by) qs.set('sort_by', params.sort_by);
+    if (params?.offset !== undefined) qs.set('offset', String(params.offset));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return this.request<BrowseSourceResponse>(`/sources/${sourceId}/browse${q ? `?${q}` : ''}`);
+  }
+
   public static async createSource(name: string, sourceType = 'browser_folder', rootPath?: string, role = 'primary', excludedPaths?: string) {
     return this.request<any>('/sources', {
       method: 'POST',
@@ -268,8 +290,8 @@ export class ApiClient {
   }
 
   // Media & Duplicates
-  public static async getDashboardStats() {
-    return this.request<any>('/media/dashboard/stats');
+  public static async getDashboardStats(refresh = false) {
+    return this.request<any>(`/media/dashboard/stats${refresh ? '?refresh=true' : ''}`);
   }
 
   public static async getMedia(params: {
@@ -1158,5 +1180,37 @@ export interface BackupPlanExecuteResult {
   copied_bytes: number;
   errors: Array<{ media_id?: string; error?: string }>;
   plan: BackupPlanSummary;
+}
+
+export interface BrowseFolderItem {
+  name: string;
+  path: string;
+  file_count: number;
+  total_bytes: number;
+}
+
+export interface BrowseFileItem {
+  file_id: string;
+  media_id: string;
+  filename: string;
+  relative_path: string;
+  extension: string;
+  media_type: string;
+  size_bytes: number;
+  captured_at?: string | null;
+  sha256: string;
+  has_thumbnail: boolean;
+  exists_on_other?: boolean | null;
+}
+
+export interface BrowseSourceResponse {
+  source: { id: string; name: string; status: string; root_path?: string | null };
+  current_path: string;
+  breadcrumbs: Array<{ name: string; path: string }>;
+  folders: BrowseFolderItem[];
+  files: BrowseFileItem[];
+  total_direct_files: number;
+  total_subtree_files: number;
+  total_subtree_bytes: number;
 }
 

@@ -381,3 +381,51 @@ def test_size_filter_and_plan_modification_and_batch_remove(client, db, auth_hea
     assert res_rem.json()["deleted_count"] == 2
     detail_after = client.get(f"/api/v1/backup-plans/{plan_id}", headers=auth_headers).json()
     assert detail_after["plan"]["total_items"] == 1
+
+
+def test_browse_offline_source_and_split_compare(client, db, auth_headers, tmp_path):
+    user = db.query(User).filter(User.email == "test@example.com").first()
+    assert user is not None
+
+    src_a = Source(user_id=user.id, name="Disco_A_Offline", root_path=str(tmp_path / "missing_a"), source_type="local_folder", status="offline")
+    src_b = Source(user_id=user.id, name="Disco_B_Offline", root_path=str(tmp_path / "missing_b"), source_type="local_folder", status="offline")
+    db.add_all([src_a, src_b])
+    db.flush()
+
+    h_shared = _sha256_bytes(b"shared-photo")
+    h_only_a = _sha256_bytes(b"only-a-photo")
+    m_shared = Media(user_id=user.id, canonical_sha256=h_shared, media_type="image")
+    m_only_a = Media(user_id=user.id, canonical_sha256=h_only_a, media_type="image")
+    db.add_all([m_shared, m_only_a])
+    db.flush()
+
+    db.add_all([
+        File(media_id=m_shared.id, source_id=src_a.id, filename="SHARED.JPG", relative_path="2024/2024-05/SHARED.JPG", extension="jpg", mime_type="image/jpeg", size_bytes=100, sha256=h_shared, availability_status="available"),
+        File(media_id=m_only_a.id, source_id=src_a.id, filename="ONLY_A.JPG", relative_path="2024/2024-05/ONLY_A.JPG", extension="jpg", mime_type="image/jpeg", size_bytes=200, sha256=h_only_a, availability_status="available"),
+        File(media_id=m_shared.id, source_id=src_b.id, filename="SHARED_COPY.JPG", relative_path="Backup/SHARED_COPY.JPG", extension="jpg", mime_type="image/jpeg", size_bytes=100, sha256=h_shared, availability_status="available"),
+    ])
+    db.commit()
+
+    # Browse root of offline Disco A
+    res_root = client.get(f"/api/v1/sources/{src_a.id}/browse", headers=auth_headers)
+    assert res_root.status_code == 200, res_root.text
+    root = res_root.json()
+    assert len(root["folders"]) == 1
+    assert root["folders"][0]["name"] == "2024"
+    assert root["folders"][0]["file_count"] == 2
+
+    # Browse subfolder with compare_source_id=src_b.id
+    res_sub = client.get(
+        f"/api/v1/sources/{src_a.id}/browse?path=2024/2024-05&compare_source_id={src_b.id}",
+        headers=auth_headers,
+    )
+    assert res_sub.status_code == 200
+    sub = res_sub.json()
+    by_name = {f["filename"]: f for f in sub["files"]}
+    assert by_name["SHARED.JPG"]["exists_on_other"] is True
+    assert by_name["ONLY_A.JPG"]["exists_on_other"] is False
+
+    # Dashboard stats refresh
+    res_stats = client.get("/api/v1/media/dashboard/stats?refresh=true", headers=auth_headers)
+    assert res_stats.status_code == 200
+    assert res_stats.json()["total_photos"] == 2

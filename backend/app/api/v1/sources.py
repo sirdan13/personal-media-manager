@@ -18,7 +18,8 @@ from app.services.source_service import (
     quick_verify_sources,
     purge_missing_records,
     compare_sources,
-    backup_copy_to_source
+    backup_copy_to_source,
+    browse_source_folder
 )
 from app.api.deps import get_current_user
 from app.models.entities import User
@@ -182,6 +183,31 @@ def toggle_status(
     new_status = "offline" if source.status != "offline" else "online"
     source = update_source(db, current_user.id, source_id, SourceUpdate(status=new_status))
     return SourceOut.model_validate(source)
+
+@router.get("/{source_id}/browse")
+def browse_source(
+    source_id: str,
+    path: str = Query(""),
+    compare_source_id: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    sort_by: str = Query("name_asc"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(300, ge=1, le=1000),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return browse_source_folder(
+        db=db,
+        user_id=current_user.id,
+        source_id=source_id,
+        path=path,
+        compare_source_id=compare_source_id,
+        search=search,
+        sort_by=sort_by,
+        offset=offset,
+        limit=limit,
+    )
+
 
 @router.get("/{source_id}/folders")
 def list_source_folders(

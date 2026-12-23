@@ -14,6 +14,8 @@ import { MapView } from './features/map/MapView';
 import { AlbumsView } from './features/albums/AlbumsView';
 import { TrashView } from './features/trash/TrashView';
 import { BackupPlansView } from './features/backup/BackupPlansView';
+import { BrowseView } from './features/browse/BrowseView';
+import { TutorialView } from './features/tutorial/TutorialView';
 import { TutorialModal } from './components/TutorialModal';
 import { Grid, Heart, MapPin, LayoutDashboard } from 'lucide-react';
 
@@ -162,27 +164,16 @@ export const App: React.FC = () => {
         <main className="main-content-layout" style={{ flex: 1, padding: '32px', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
           {currentTab === 'dashboard' && (
             <DashboardView
+              key={currentUser?.id || 'anon'}
               onNavigate={setCurrentTab}
               onOpenScanner={() => setCurrentTab('scans')}
               onOpenTutorial={() => setIsTutorialOpen(true)}
             />
           )}
 
-          {(currentTab === 'library' || currentTab === 'photos') && (
+          {(currentTab === 'library' || currentTab === 'photos' || currentTab === 'videos') && (
             <LibraryView
               initialType="all"
-              initialGeoFilter={geoFilter}
-              initialAlbumId={selectedAlbumId}
-              initialTagId={selectedTagId}
-              onClearGeoFilter={() => setGeoFilter(null)}
-              onClearAlbumFilter={() => setSelectedAlbumId(null)}
-              onClearTagFilter={() => setSelectedTagId(null)}
-            />
-          )}
-
-          {currentTab === 'videos' && (
-            <LibraryView
-              initialType="video"
               initialGeoFilter={geoFilter}
               initialAlbumId={selectedAlbumId}
               initialTagId={selectedTagId}
@@ -234,6 +225,14 @@ export const App: React.FC = () => {
 
           {currentTab === 'backup_plans' && (
             <BackupPlansView />
+          )}
+
+          {currentTab === 'browse' && (
+            <BrowseView />
+          )}
+
+          {currentTab === 'tutorial' && (
+            <TutorialView onNavigate={setCurrentTab} />
           )}
 
           {currentTab === 'sources' && (

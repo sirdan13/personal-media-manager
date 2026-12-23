@@ -831,3 +831,173 @@ def browse_server_filesystem(requested_path: Optional[str] = None) -> Dict[str, 
         "volumes": volumes,
         "user_shortcuts": user_shortcuts
     }
+
+
+def browse_source_folder(
+    db: Session,
+    user_id: str,
+    source_id: str,
+    path: str = "",
+    compare_source_id: Optional[str] = None,
+    search: Optional[str] = None,
+    sort_by: str = "name_asc",
+    offset: int = 0,
+    limit: int = 300,
+) -> Dict[str, Any]:
+    """
+    Virtual folder/file explorer over indexed catalog for any source (online or offline).
+    When compare_source_id is provided, annotates direct files with exists_on_other.
+    """
+    source = get_source_by_id(db, user_id, source_id)
+    if compare_source_id:
+        get_source_by_id(db, user_id, compare_source_id)
+
+    clean_path = (path or "").replace("\\", "/").strip("/")
+    prefix = f"{clean_path}/" if clean_path else ""
+
+    q = db.query(
+        File.id,
+        File.media_id,
+        File.filename,
+        File.relative_path,
+        File.extension,
+        File.size_bytes,
+        File.sha256,
+        File.captured_at,
+        File.filesystem_modified_at,
+    ).filter(
+        File.source_id == source_id,
+        File.availability_status.notin_(("missing", "trashed")),
+    )
+    if prefix:
+        q = q.filter(File.relative_path.like(f"{prefix}%"))
+
+    rows = q.all()
+
+    folders_map: Dict[str, Dict[str, Any]] = {}
+    direct_rows = []
+    total_subtree_files = 0
+    total_subtree_bytes = 0
+    search_q = (search or "").strip().lower()
+
+    for r in rows:
+        rel = (r.relative_path or "").replace("\\", "/").lstrip("/")
+        if prefix and not rel.startswith(prefix):
+            continue
+        rem = rel[len(prefix):] if prefix else rel
+        if not rem:
+            continue
+
+        sz = int(r.size_bytes or 0)
+        total_subtree_files += 1
+        total_subtree_bytes += sz
+
+        if "/" in rem:
+            child_name = rem.split("/", 1)[0]
+            if search_q and search_q not in child_name.lower():
+                continue
+            entry = folders_map.get(child_name)
+            if not entry:
+                entry = {
+                    "name": child_name,
+                    "path": f"{clean_path}/{child_name}" if clean_path else child_name,
+                    "file_count": 0,
+                    "total_bytes": 0,
+                }
+                folders_map[child_name] = entry
+            entry["file_count"] += 1
+            entry["total_bytes"] += sz
+        else:
+            if search_q and search_q not in (r.filename or "").lower():
+                continue
+            direct_rows.append(r)
+
+    folders = list(folders_map.values())
+    if sort_by == "size_desc":
+        folders.sort(key=lambda f: (-f["total_bytes"], f["name"].lower()))
+    elif sort_by == "size_asc":
+        folders.sort(key=lambda f: (f["total_bytes"], f["name"].lower()))
+    elif sort_by == "name_desc":
+        folders.sort(key=lambda f: f["name"].lower(), reverse=True)
+    else:
+        folders.sort(key=lambda f: f["name"].lower())
+
+    # Sort direct files before slicing
+    if sort_by == "size_desc":
+        direct_rows.sort(key=lambda r: -(r.size_bytes or 0))
+    elif sort_by == "size_asc":
+        direct_rows.sort(key=lambda r: (r.size_bytes or 0))
+    elif sort_by == "date_desc":
+        direct_rows.sort(key=lambda r: (r.captured_at or r.filesystem_modified_at or datetime.min), reverse=True)
+    elif sort_by == "date_asc":
+        direct_rows.sort(key=lambda r: (r.captured_at or r.filesystem_modified_at or datetime.max))
+    elif sort_by == "name_desc":
+        direct_rows.sort(key=lambda r: (r.filename or "").lower(), reverse=True)
+    else:
+        direct_rows.sort(key=lambda r: (r.filename or "").lower())
+
+    total_direct_files = len(direct_rows)
+    sliced_rows = direct_rows[max(0, offset) : max(0, offset) + max(1, limit)]
+
+    # Hydrate media_type, thumbnail presence, and compare_source_id match for sliced files only
+    media_ids = list({r.media_id for r in sliced_rows if r.media_id})
+    media_type_map: Dict[str, str] = {}
+    thumb_set = set()
+    for i in range(0, len(media_ids), 900):
+        chunk = media_ids[i : i + 900]
+        for m_id, m_type in db.query(Media.id, Media.media_type).filter(Media.id.in_(chunk)).all():
+            media_type_map[m_id] = m_type
+        for (t_mid,) in db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(chunk)).all():
+            thumb_set.add(t_mid)
+
+    other_shas = set()
+    if compare_source_id and compare_source_id != source_id and sliced_rows:
+        shas = list({r.sha256 for r in sliced_rows if r.sha256})
+        for i in range(0, len(shas), 900):
+            chunk = shas[i : i + 900]
+            for (s_hash,) in db.query(File.sha256).filter(
+                File.source_id == compare_source_id,
+                File.availability_status.notin_(("missing", "trashed")),
+                File.sha256.in_(chunk),
+            ).all():
+                other_shas.add(s_hash)
+
+    files = []
+    for r in sliced_rows:
+        dt = r.captured_at or r.filesystem_modified_at
+        files.append({
+            "file_id": r.id,
+            "media_id": r.media_id,
+            "filename": r.filename,
+            "relative_path": r.relative_path,
+            "extension": r.extension,
+            "media_type": media_type_map.get(r.media_id, "image"),
+            "size_bytes": int(r.size_bytes or 0),
+            "captured_at": dt.isoformat() if dt else None,
+            "sha256": r.sha256,
+            "has_thumbnail": r.media_id in thumb_set,
+            "exists_on_other": (r.sha256 in other_shas) if (compare_source_id and compare_source_id != source_id) else None,
+        })
+
+    breadcrumbs = [{"name": "Radice", "path": ""}]
+    if clean_path:
+        acc = []
+        for seg in clean_path.split("/"):
+            acc.append(seg)
+            breadcrumbs.append({"name": seg, "path": "/".join(acc)})
+
+    return {
+        "source": {
+            "id": source.id,
+            "name": source.name,
+            "status": source.status,
+            "root_path": source.root_path,
+        },
+        "current_path": clean_path,
+        "breadcrumbs": breadcrumbs,
+        "folders": folders,
+        "files": files,
+        "total_direct_files": total_direct_files,
+        "total_subtree_files": total_subtree_files,
+        "total_subtree_bytes": total_subtree_bytes,
+    }

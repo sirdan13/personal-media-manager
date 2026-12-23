@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
@@ -890,89 +892,129 @@ def compute_backup_gap(
         "missing_items": missing_items
     }
 
-def get_dashboard_stats(db: Session, user_id: str) -> Dict[str, Any]:
-    active_media_exists = exists().where(
-        File.media_id == Media.id,
-        File.availability_status.notin_(INACTIVE_FILE_STATUSES)
-    )
-    missing_file_exists = exists().where(
-        File.media_id == Media.id,
-        File.availability_status == "missing"
+_DASHBOARD_CACHE: Dict[str, tuple] = {}
+_DASHBOARD_CACHE_LOCK = threading.Lock()
+_DASHBOARD_CACHE_TTL_SEC = 60.0
+
+
+def invalidate_dashboard_cache(user_id: Optional[str] = None) -> None:
+    with _DASHBOARD_CACHE_LOCK:
+        if user_id:
+            _DASHBOARD_CACHE.pop(user_id, None)
+        else:
+            _DASHBOARD_CACHE.clear()
+
+
+def get_dashboard_stats(db: Session, user_id: str, force_refresh: bool = False) -> Dict[str, Any]:
+    now_ts = time.monotonic()
+    if not force_refresh:
+        with _DASHBOARD_CACHE_LOCK:
+            cached = _DASHBOARD_CACHE.get(user_id)
+            if cached and (now_ts - cached[0]) < _DASHBOARD_CACHE_TTL_SEC:
+                return cached[1]
+
+    # 1. Active media aggregate in one pass using uncorrelated IN subquery
+    active_media_sq = (
+        db.query(File.media_id.label("media_id"))
+        .join(Media, File.media_id == Media.id)
+        .filter(Media.user_id == user_id, File.availability_status.notin_(INACTIVE_FILE_STATUSES))
+        .distinct()
+        .subquery()
     )
 
-    total_photos = db.query(func.count(Media.id))\
-                     .filter(Media.user_id == user_id, Media.media_type == "image", active_media_exists).scalar() or 0
-    total_videos = db.query(func.count(Media.id))\
-                     .filter(Media.user_id == user_id, Media.media_type == "video", active_media_exists).scalar() or 0
-    total_sources = db.query(func.count(Source.id))\
-                      .filter(Source.user_id == user_id).scalar() or 0
-    
-    total_physical_copies = db.query(func.count(File.id))\
-                              .join(Media, File.media_id == Media.id)\
-                              .filter(Media.user_id == user_id, File.availability_status.notin_(INACTIVE_FILE_STATUSES)).scalar() or 0
-    
+    from sqlalchemy import case
+    media_agg = (
+        db.query(
+            func.coalesce(func.sum(case((Media.media_type == "image", 1), else_=0)), 0).label("photos"),
+            func.coalesce(func.sum(case((Media.media_type == "video", 1), else_=0)), 0).label("videos"),
+            func.coalesce(func.sum(case((Media.latitude.isnot(None), 1), else_=0)), 0).label("geotagged"),
+            func.coalesce(func.sum(case((Media.is_favorite == True, 1), else_=0)), 0).label("favorites"),
+            func.coalesce(func.sum(case((Media.is_live_photo == True, 1), else_=0)), 0).label("live_photos"),
+            func.coalesce(func.sum(case((Thumbnail.id.is_(None), 1), else_=0)), 0).label("missing_thumbs"),
+        )
+        .join(active_media_sq, Media.id == active_media_sq.c.media_id)
+        .outerjoin(Thumbnail, Thumbnail.media_id == Media.id)
+        .first()
+    )
+
+    total_photos = int(media_agg.photos or 0) if media_agg else 0
+    total_videos = int(media_agg.videos or 0) if media_agg else 0
+    geotagged_count = int(media_agg.geotagged or 0) if media_agg else 0
+    favorites_count = int(media_agg.favorites or 0) if media_agg else 0
+    live_photos_count = int(media_agg.live_photos or 0) if media_agg else 0
+    missing_thumbnails_count = int(media_agg.missing_thumbs or 0) if media_agg else 0
+
+    # 2. Storage & file totals grouped by source in a single pass
+    raw_exts = RAW_EXTENSIONS | {f".{ext}" for ext in RAW_EXTENSIONS}
+    user_sources = db.query(Source).filter(Source.user_id == user_id).all()
+    total_sources = len(user_sources)
+
+    file_agg_rows = (
+        db.query(
+            File.source_id.label("source_id"),
+            func.count(File.id).label("file_count"),
+            func.coalesce(func.sum(File.size_bytes), 0).label("total_bytes"),
+        )
+        .join(Media, File.media_id == Media.id)
+        .filter(Media.user_id == user_id, File.availability_status.notin_(INACTIVE_FILE_STATUSES))
+        .group_by(File.source_id)
+        .all()
+    )
+    file_agg_map = {r.source_id: (int(r.file_count or 0), int(r.total_bytes or 0)) for r in file_agg_rows}
+
+    total_physical_copies = sum(v[0] for v in file_agg_map.values())
+    total_bytes = sum(v[1] for v in file_agg_map.values())
     total_unique_media = total_photos + total_videos
     duplicate_copies = max(0, total_physical_copies - total_unique_media)
 
-    total_bytes = db.query(func.sum(File.size_bytes))\
-                    .join(Media, File.media_id == Media.id)\
-                    .filter(Media.user_id == user_id, File.availability_status.notin_(INACTIVE_FILE_STATUSES)).scalar() or 0
-
-    thumb_subq = db.query(Thumbnail.media_id)
-    missing_thumbnails_count = db.query(func.count(Media.id))\
-                                 .filter(Media.user_id == user_id, active_media_exists, ~Media.id.in_(thumb_subq))\
-                                 .scalar() or 0
-
-    geotagged_count = db.query(func.count(Media.id))\
-                        .filter(Media.user_id == user_id, active_media_exists, Media.latitude.isnot(None))\
-                        .scalar() or 0
-
-    favorites_count = db.query(func.count(Media.id))\
-                        .filter(Media.user_id == user_id, active_media_exists, Media.is_favorite == True)\
-                        .scalar() or 0
-
-    live_photos_count = db.query(func.count(Media.id))\
-                          .filter(Media.user_id == user_id, active_media_exists, Media.is_live_photo == True)\
-                          .scalar() or 0
-
-    raw_exts = RAW_EXTENSIONS | {f".{ext}" for ext in RAW_EXTENSIONS}
-    raw_count = db.query(func.count(func.distinct(Media.id)))\
-                  .join(File, Media.id == File.media_id)\
-                  .filter(
-                      Media.user_id == user_id,
-                      File.availability_status.notin_(INACTIVE_FILE_STATUSES),
-                      func.lower(File.extension).in_(raw_exts)
-                  )\
-                  .scalar() or 0
-
-    missing_media_count = db.query(func.count(Media.id))\
-                            .filter(Media.user_id == user_id, ~active_media_exists, missing_file_exists)\
-                            .scalar() or 0
-    missing_files_count = db.query(func.count(File.id))\
-                            .join(Media, File.media_id == Media.id)\
-                            .filter(Media.user_id == user_id, File.availability_status == "missing")\
-                            .scalar() or 0
-
-    dup_summary = get_duplicates_summary(db, user_id)
-    recoverable_duplicate_bytes = dup_summary.get("total_recoverable_bytes", 0)
-
-    user_sources = db.query(Source).filter(Source.user_id == user_id).all()
     storage_by_source = []
     for src in user_sources:
-        src_stats = db.query(
-            func.count(File.id).label("file_count"),
-            func.coalesce(func.sum(File.size_bytes), 0).label("total_bytes")
-        ).filter(File.source_id == src.id, File.availability_status.notin_(INACTIVE_FILE_STATUSES)).first()
+        fc, tb = file_agg_map.get(src.id, (0, 0))
         storage_by_source.append({
             "source_id": src.id,
             "source_name": src.name,
             "status": src.status,
-            "file_count": int(src_stats.file_count or 0) if src_stats else 0,
-            "total_bytes": int(src_stats.total_bytes or 0) if src_stats else 0,
+            "file_count": fc,
+            "total_bytes": tb,
         })
     storage_by_source.sort(key=lambda s: s["total_bytes"], reverse=True)
 
-    return {
+    # 3. RAW & missing counts
+    raw_count = (
+        db.query(func.count(func.distinct(File.media_id)))
+        .join(Media, File.media_id == Media.id)
+        .filter(
+            Media.user_id == user_id,
+            File.availability_status.notin_(INACTIVE_FILE_STATUSES),
+            func.lower(File.extension).in_(raw_exts),
+        )
+        .scalar()
+        or 0
+    )
+
+    missing_files_count = (
+        db.query(func.count(File.id))
+        .join(Media, File.media_id == Media.id)
+        .filter(Media.user_id == user_id, File.availability_status == "missing")
+        .scalar()
+        or 0
+    )
+    missing_media_count = (
+        db.query(func.count(func.distinct(File.media_id)))
+        .join(Media, File.media_id == Media.id)
+        .filter(
+            Media.user_id == user_id,
+            File.availability_status == "missing",
+            ~File.media_id.in_(db.query(active_media_sq.c.media_id)),
+        )
+        .scalar()
+        or 0
+    )
+
+    dup_summary = get_duplicates_summary(db, user_id)
+    recoverable_duplicate_bytes = dup_summary.get("total_recoverable_bytes", 0)
+
+    result = {
         "total_photos": total_photos,
         "total_videos": total_videos,
         "total_sources": total_sources,
@@ -992,5 +1034,8 @@ def get_dashboard_stats(db: Session, user_id: str) -> Dict[str, Any]:
         "unprotected_media_count": dup_summary.get("unprotected_media_count", 0),
         "intra_source_wasted_bytes": dup_summary.get("intra_source_wasted_bytes", 0),
         "multi_source_backup_bytes": dup_summary.get("multi_source_backup_bytes", 0),
-        "storage_by_source": storage_by_source
+        "storage_by_source": storage_by_source,
     }
+    with _DASHBOARD_CACHE_LOCK:
+        _DASHBOARD_CACHE[user_id] = (time.monotonic(), result)
+    return result

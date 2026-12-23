@@ -61,16 +61,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
   const [sources, setSources] = useState<any[]>([]);
   const [recentScans, setRecentScans] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (forceRefresh = false) => {
     if (!ApiClient.getToken()) {
       setLoading(false);
       return;
     }
     try {
       setLoading(true);
+      setStatsError(null);
+      const fetchStatsWithRetry = async () => {
+        try {
+          return await ApiClient.getDashboardStats(forceRefresh);
+        } catch (err) {
+          await new Promise((r) => setTimeout(r, 1000));
+          return await ApiClient.getDashboardStats(forceRefresh);
+        }
+      };
       const [statsData, sourcesData, scansData] = await Promise.all([
-        ApiClient.getDashboardStats().catch(() => null),
+        fetchStatsWithRetry().catch((err) => {
+          setStatsError((err as Error)?.message || 'Impossibile caricare le statistiche');
+          return null;
+        }),
         ApiClient.getSources().catch(() => []),
         ApiClient.getScans().catch(() => [])
       ]);
@@ -137,6 +150,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
             </button>
           )}
           <button
+            onClick={() => loadData(true)}
+            disabled={loading}
+            style={{
+              background: '#0f172a',
+              color: '#e2e8f0',
+              border: '1px solid #334155',
+              borderRadius: '10px',
+              padding: '12px 16px',
+              fontSize: '13px',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              cursor: loading ? 'not-allowed' : 'pointer'
+            }}
+          >
+            {loading ? 'Caricamento...' : 'Aggiorna'}
+          </button>
+          <button
             onClick={onOpenScanner}
             style={{
               background: '#0284c7',
@@ -156,6 +188,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onOpen
           </button>
         </div>
       </div>
+
+      {/* Stats Error Banner */}
+      {statsError && !loading && (
+        <div style={{
+          background: 'rgba(239, 68, 68, 0.1)',
+          border: '1px solid rgba(239, 68, 68, 0.35)',
+          borderRadius: '12px',
+          padding: '14px 18px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px'
+        }}>
+          <div style={{ fontSize: '13px', color: '#fca5a5' }}>
+            Caricamento statistiche non riuscito ({statsError}).
+          </div>
+          <button
+            onClick={() => loadData(true)}
+            style={{
+              background: '#dc2626',
+              color: 'white',
+              border: 'none',
+              borderRadius: '8px',
+              padding: '7px 14px',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            Riprova
+          </button>
+        </div>
+      )}
 
       {/* Missing Thumbnails Warning Banner */}
       {stats && (stats.missing_thumbnails_count ?? 0) > 0 && (

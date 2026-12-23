@@ -136,10 +136,11 @@ def batch_trash_media(
 
 @router.get("/dashboard/stats")
 def get_stats(
+    refresh: bool = Query(False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return get_dashboard_stats(db, current_user.id)
+    return get_dashboard_stats(db, current_user.id, force_refresh=refresh)
 
 @router.get("/timeline", response_model=List[TimelineBucketOut])
 def get_timeline(

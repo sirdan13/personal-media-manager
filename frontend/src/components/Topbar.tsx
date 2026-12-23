@@ -18,8 +18,9 @@ export const Topbar: React.FC<TopbarProps> = ({
     switch (tab) {
       case 'dashboard': return 'Dashboard';
       case 'library':
-      case 'photos': return 'Libreria';
-      case 'videos': return 'Video';
+      case 'photos':
+      case 'videos': return 'Libreria';
+      case 'browse': return 'Sfoglia Dischi & Confronto';
       case 'favorites': return 'Preferiti';
       case 'albums': return 'Album & Tag';
       case 'map': return 'Mappa GPS';
@@ -29,6 +30,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       case 'sources': return 'Fonti & Dischi';
       case 'scans': return 'Scansioni';
       case 'settings': return 'Impostazioni';
+      case 'tutorial': return 'Guida & Funzioni AI';
       default: return 'Media Manager';
     }
   };

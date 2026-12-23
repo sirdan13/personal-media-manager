@@ -35,6 +35,21 @@ async def lifespan(app: FastAPI):
             start_proactive_monitor()
         except Exception:
             pass
+        try:
+            import threading
+            def _warm_dashboard():
+                try:
+                    from app.core.database import SessionLocal
+                    from app.models.entities import User
+                    from app.services.media_service import get_dashboard_stats
+                    with SessionLocal() as db_warm:
+                        for (uid,) in db_warm.query(User.id).all():
+                            get_dashboard_stats(db_warm, uid)
+                except Exception:
+                    pass
+            threading.Thread(target=_warm_dashboard, daemon=True).start()
+        except Exception:
+            pass
 
     yield
 

@@ -2,7 +2,6 @@ import React from 'react';
 import {
   LayoutDashboard,
   Grid,
-  Video,
   Copy,
   HardDrive,
   Clock,
@@ -11,8 +10,10 @@ import {
   MapPin,
   Heart,
   Folder,
+  FolderOpen,
   Trash2,
-  ShieldCheck
+  ShieldCheck,
+  HelpCircle
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -35,7 +36,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const menuItems: Array<{ id: string; label: string; icon: any; color?: string; badge?: string }> = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'library', label: 'Libreria', icon: Grid },
-    { id: 'videos', label: 'Video', icon: Video },
+    { id: 'browse', label: 'Sfoglia Dischi', icon: FolderOpen, color: '#38bdf8' },
     { id: 'favorites', label: 'Preferiti', icon: Heart, color: '#f43f5e' },
     { id: 'albums', label: 'Album & Tag', icon: Folder },
     { id: 'map', label: 'Mappa GPS', icon: MapPin },
@@ -44,7 +45,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'trash', label: 'Cestino', icon: Trash2, color: '#f87171' },
     { id: 'sources', label: 'Fonti & Dischi', icon: HardDrive },
     { id: 'scans', label: 'Scansioni', icon: Clock },
-    { id: 'settings', label: 'Impostazioni', icon: Settings }
+    { id: 'settings', label: 'Impostazioni', icon: Settings },
+    { id: 'tutorial', label: 'Guida & AI', icon: HelpCircle, color: '#c084fc' }
   ];
 
   return (
