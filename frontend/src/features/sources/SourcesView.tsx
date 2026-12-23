@@ -594,257 +594,258 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
           </p>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {sources.map((s) => (
-            <div
-              key={s.id}
-              style={{
-                background: 'linear-gradient(145deg, #1e293b 0%, #151f30 100%)',
-                border: '1px solid #334155',
-                borderRadius: '14px',
-                padding: '16px 20px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '20px',
-                flexWrap: 'wrap',
-                boxShadow: '0 4px 16px -4px rgba(0, 0, 0, 0.3)'
-              }}
-            >
-              {/* Left: Icon, Name, Badges, Path, Notes preview */}
-              <div
-                onClick={() => openDetailModal(s)}
-                style={{ display: 'flex', alignItems: 'flex-start', gap: '14px', flex: '1 1 360px', minWidth: 0, cursor: 'pointer' }}
-                title="Clicca per aprire dettagli, appunti e analisi AI del disco"
-              >
-                <div style={{
-                  width: '44px',
-                  height: '44px',
-                  borderRadius: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: s.status === 'online'
-                    ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(2, 132, 199, 0.08) 100%)'
-                    : 'linear-gradient(135deg, rgba(148, 163, 184, 0.15) 0%, rgba(71, 85, 105, 0.08) 100%)',
-                  border: `1px solid ${s.status === 'online' ? 'rgba(56, 189, 248, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
-                  flexShrink: 0
-                }}>
-                  <HardDrive size={22} color={s.status === 'online' ? '#38bdf8' : '#94a3b8'} />
-                </div>
-
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <h4 style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc', margin: 0 }}>
-                      {s.name}
-                    </h4>
-                    <span style={{
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      padding: '2px 8px',
-                      borderRadius: '999px',
-                      background: s.status === 'online' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.1)',
-                      color: s.status === 'online' ? '#34d399' : '#94a3b8',
-                      border: `1px solid ${s.status === 'online' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px'
-                    }}>
-                      <span style={{
-                        width: '6px',
-                        height: '6px',
-                        borderRadius: '50%',
-                        background: s.status === 'online' ? '#10b981' : '#64748b'
-                      }} />
-                      {s.status === 'online' ? 'Collegato' : 'Non collegato'}
-                    </span>
-                    <span style={{
-                      fontSize: '10px',
-                      fontWeight: 600,
-                      padding: '2px 7px',
-                      borderRadius: '6px',
-                      background: s.role === 'backup'
-                        ? 'rgba(34, 197, 94, 0.15)'
-                        : s.role === 'archive'
-                        ? 'rgba(168, 85, 247, 0.15)'
-                        : 'rgba(56, 189, 248, 0.15)',
-                      color: s.role === 'backup' ? '#4ade80' : s.role === 'archive' ? '#c084fc' : '#38bdf8'
-                    }}>
-                      {s.role === 'backup' ? 'Backup' : s.role === 'archive' ? 'Archivio' : 'Primario'}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', fontSize: '12px', color: '#94a3b8' }}>
-                    <span style={{ fontFamily: 'monospace', color: '#cbd5e1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {s.root_path || 'Browser / Nessun percorso'}
-                    </span>
-                    {s.root_path && (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); handleCopyPath(s.root_path); }}
-                        title="Copia percorso"
-                        style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '2px', display: 'inline-flex', flexShrink: 0 }}
-                      >
-                        <Copy size={12} />
-                      </button>
-                    )}
-                  </div>
-
-                  <div style={{
-                    marginTop: '6px',
-                    fontSize: '12px',
-                    color: s.notes ? '#cbd5e1' : '#64748b',
-                    fontStyle: s.notes ? 'normal' : 'italic',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap'
-                  }}>
-                    {s.notes ? s.notes : 'Nessun appunto — clicca per aggiungere note o analizzare con AI'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Middle: Compact Metrics */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '24px', flexWrap: 'wrap' }}>
-                <div>
-                  <div style={{ fontSize: '11px', color: '#64748b' }}>File indicizzati</div>
-                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc' }}>
-                    {(s.file_count || 0).toLocaleString('it-IT')}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', color: '#64748b' }}>Ultima scansione</div>
-                  <div style={{ fontSize: '13px', fontWeight: 600, color: '#cbd5e1' }}>
-                    {formatDate(s.last_scanned_at)}
-                  </div>
-                </div>
-              </div>
-
-              {/* Right: Action Buttons */}
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
-                <button
-                  type="button"
-                  onClick={() => openDetailModal(s)}
-                  style={{
-                    padding: '8px 12px',
-                    background: 'rgba(124, 58, 237, 0.16)',
-                    color: '#e9d5ff',
-                    border: '1px solid rgba(168, 85, 247, 0.4)',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    cursor: 'pointer'
-                  }}
+        <div style={{
+          background: '#0f172a',
+          border: '1px solid #334155',
+          borderRadius: '14px',
+          overflowX: 'auto',
+          boxShadow: '0 4px 16px -4px rgba(0, 0, 0, 0.3)'
+        }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid #334155', background: '#1e293b', color: '#94a3b8', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                <th style={{ padding: '12px 16px', textAlign: 'left' }}>Disco &amp; Percorso</th>
+                <th style={{ padding: '12px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>File</th>
+                <th style={{ padding: '12px 12px', textAlign: 'left', whiteSpace: 'nowrap' }}>Ultima Scansione</th>
+                <th style={{ padding: '12px 8px', textAlign: 'center', whiteSpace: 'nowrap', width: '82px' }}>Dettagli</th>
+                <th style={{ padding: '12px 8px', textAlign: 'center', whiteSpace: 'nowrap', width: '82px' }}>Scansiona</th>
+                <th style={{ padding: '12px 8px', textAlign: 'center', whiteSpace: 'nowrap', width: '76px' }}>Verifica</th>
+                <th style={{ padding: '12px 8px', textAlign: 'center', whiteSpace: 'nowrap', width: '82px' }}>Esclusioni</th>
+                <th style={{ padding: '12px 12px', textAlign: 'center', whiteSpace: 'nowrap', width: '68px' }}>Elimina</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sources.map((s) => (
+                <tr
+                  key={s.id}
+                  style={{ borderBottom: '1px solid #1e293b', transition: 'background 0.15s ease' }}
                 >
-                  <Sparkles size={13} color="#c084fc" /> Dettagli & AI
-                </button>
+                  {/* Disco & Percorso + Note */}
+                  <td
+                    onClick={() => openDetailModal(s)}
+                    title="Clicca per aprire dettagli, appunti e analisi AI del disco"
+                    style={{ padding: '14px 16px', cursor: 'pointer', minWidth: '280px', maxWidth: '460px' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                      <div style={{
+                        width: '38px',
+                        height: '38px',
+                        borderRadius: '10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: s.status === 'online'
+                          ? 'rgba(56, 189, 248, 0.15)'
+                          : 'rgba(148, 163, 184, 0.1)',
+                        border: `1px solid ${s.status === 'online' ? 'rgba(56, 189, 248, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
+                        flexShrink: 0,
+                        marginTop: '2px'
+                      }}>
+                        <HardDrive size={18} color={s.status === 'online' ? '#38bdf8' : '#94a3b8'} />
+                      </div>
 
-                {s.status === 'online' ? (
-                  <>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
+                            {s.name}
+                          </span>
+                          <span style={{
+                            fontSize: '10px',
+                            fontWeight: 600,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            background: s.status === 'online' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.1)',
+                            color: s.status === 'online' ? '#34d399' : '#94a3b8',
+                            border: `1px solid ${s.status === 'online' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}>
+                            <span style={{
+                              width: '5px',
+                              height: '5px',
+                              borderRadius: '50%',
+                              background: s.status === 'online' ? '#10b981' : '#64748b'
+                            }} />
+                            {s.status === 'online' ? 'Collegato' : 'Non collegato'}
+                          </span>
+                          <span style={{
+                            fontSize: '10px',
+                            fontWeight: 600,
+                            padding: '2px 6px',
+                            borderRadius: '5px',
+                            background: s.role === 'backup'
+                              ? 'rgba(34, 197, 94, 0.15)'
+                              : s.role === 'archive'
+                              ? 'rgba(168, 85, 247, 0.15)'
+                              : 'rgba(56, 189, 248, 0.15)',
+                            color: s.role === 'backup' ? '#4ade80' : s.role === 'archive' ? '#c084fc' : '#38bdf8'
+                          }}>
+                            {s.role === 'backup' ? 'Backup' : s.role === 'archive' ? 'Archivio' : 'Primario'}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '3px', fontSize: '11px', color: '#94a3b8' }}>
+                          <span style={{ fontFamily: 'monospace', color: '#cbd5e1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {s.root_path || 'Browser / Nessun percorso'}
+                          </span>
+                          {s.root_path && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); handleCopyPath(s.root_path); }}
+                              title="Copia percorso"
+                              style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '2px', display: 'inline-flex', flexShrink: 0 }}
+                            >
+                              <Copy size={11} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div style={{
+                          marginTop: '4px',
+                          fontSize: '11px',
+                          color: s.notes ? '#cbd5e1' : '#64748b',
+                          fontStyle: s.notes ? 'normal' : 'italic',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {s.notes ? s.notes : 'Nessun appunto — clicca per dettagli o analisi AI'}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+
+                  {/* File */}
+                  <td style={{ padding: '14px 12px', textAlign: 'right', fontWeight: 700, fontSize: '14px', color: '#f8fafc', whiteSpace: 'nowrap' }}>
+                    {(s.file_count || 0).toLocaleString('it-IT')}
+                  </td>
+
+                  {/* Ultima Scansione */}
+                  <td style={{ padding: '14px 12px', textAlign: 'left', fontSize: '12px', color: '#cbd5e1', whiteSpace: 'nowrap' }}>
+                    {formatDate(s.last_scanned_at)}
+                  </td>
+
+                  {/* Dettagli & AI */}
+                  <td style={{ padding: '14px 8px', textAlign: 'center' }}>
                     <button
-                      onClick={() => onStartScanForSource(s)}
+                      type="button"
+                      onClick={() => openDetailModal(s)}
+                      title="Apri dettagli, appunti e analisi AI del disco"
                       style={{
-                        background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-                        color: 'white',
-                        border: 'none',
+                        width: '34px',
+                        height: '34px',
+                        background: 'rgba(124, 58, 237, 0.16)',
+                        color: '#e9d5ff',
+                        border: '1px solid rgba(168, 85, 247, 0.4)',
                         borderRadius: '8px',
-                        padding: '8px 13px',
-                        fontSize: '12px',
-                        fontWeight: 600,
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        justifyContent: 'center',
                         cursor: 'pointer'
                       }}
                     >
-                      <Play size={13} fill="white" /> Scansiona
+                      <Sparkles size={15} color="#c084fc" />
                     </button>
+                  </td>
+
+                  {/* Scansiona */}
+                  <td style={{ padding: '14px 8px', textAlign: 'center' }}>
                     <button
-                      onClick={() => handleVerifySource(s)}
-                      disabled={verifyingSourceId === s.id}
+                      type="button"
+                      disabled={s.status !== 'online'}
+                      onClick={() => s.status === 'online' && onStartScanForSource(s)}
+                      title={s.status === 'online' ? 'Avvia scansione' : 'Disco non collegato'}
                       style={{
-                        padding: '8px 11px',
-                        background: '#0f172a',
+                        width: '34px',
+                        height: '34px',
+                        background: s.status === 'online' ? 'rgba(2, 132, 199, 0.25)' : 'rgba(30, 41, 59, 0.4)',
+                        color: s.status === 'online' ? '#38bdf8' : '#475569',
+                        border: `1px solid ${s.status === 'online' ? 'rgba(56, 189, 248, 0.45)' : '#1e293b'}`,
+                        borderRadius: '8px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: s.status === 'online' ? 'pointer' : 'not-allowed'
+                      }}
+                    >
+                      <Play size={14} fill={s.status === 'online' ? '#38bdf8' : 'none'} />
+                    </button>
+                  </td>
+
+                  {/* Verifica */}
+                  <td style={{ padding: '14px 8px', textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      disabled={verifyingSourceId === s.id}
+                      onClick={() => s.status === 'online' ? handleVerifySource(s) : handleCheckDriveConnection(s)}
+                      title={s.status === 'online' ? 'Verifica integrità file' : 'Verifica se il disco è stato collegato'}
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        background: '#1e293b',
                         color: '#38bdf8',
                         border: '1px solid #334155',
                         borderRadius: '8px',
-                        fontSize: '12px',
-                        fontWeight: 600,
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '5px',
+                        justifyContent: 'center',
                         cursor: verifyingSourceId === s.id ? 'wait' : 'pointer'
                       }}
                     >
-                      <RefreshCw size={13} className={verifyingSourceId === s.id ? 'spin' : ''} />
-                      {verifyingSourceId === s.id ? '...' : 'Verifica'}
+                      <RefreshCw size={14} className={verifyingSourceId === s.id ? 'spin' : ''} />
                     </button>
-                  </>
-                ) : (
-                  <button
-                    onClick={() => handleCheckDriveConnection(s)}
-                    style={{
-                      background: '#0f172a',
-                      color: '#e2e8f0',
-                      border: '1px solid #475569',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <RefreshCw size={13} color="#38bdf8" /> Verifica
-                  </button>
-                )}
+                  </td>
 
-                <button
-                  onClick={() => handleOpenExclusionsModal(s)}
-                  title={s.excluded_paths ? `Esclusioni: ${s.excluded_paths}` : 'Gestisci esclusioni'}
-                  style={{
-                    padding: '8px 11px',
-                    background: s.excluded_paths ? 'rgba(245, 158, 11, 0.12)' : '#0f172a',
-                    color: s.excluded_paths ? '#f59e0b' : '#cbd5e1',
-                    border: `1px solid ${s.excluded_paths ? 'rgba(245, 158, 11, 0.35)' : '#334155'}`,
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <FolderX size={13} color={s.excluded_paths ? '#f59e0b' : '#94a3b8'} />
-                  Esclusioni
-                </button>
+                  {/* Esclusioni */}
+                  <td style={{ padding: '14px 8px', textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenExclusionsModal(s)}
+                      title={s.excluded_paths ? `Esclusioni: ${s.excluded_paths}` : 'Gestisci esclusioni'}
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        background: s.excluded_paths ? 'rgba(245, 158, 11, 0.14)' : '#1e293b',
+                        color: s.excluded_paths ? '#f59e0b' : '#94a3b8',
+                        border: `1px solid ${s.excluded_paths ? 'rgba(245, 158, 11, 0.4)' : '#334155'}`,
+                        borderRadius: '8px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <FolderX size={14} />
+                    </button>
+                  </td>
 
-                <button
-                  onClick={() => handleDeleteSource(s.id, s.name)}
-                  title="Elimina fonte dal catalogo"
-                  style={{
-                    padding: '8px 9px',
-                    background: 'rgba(239, 68, 68, 0.08)',
-                    color: '#ef4444',
-                    border: '1px solid rgba(239, 68, 68, 0.25)',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            </div>
-          ))}
+                  {/* Elimina */}
+                  <td style={{ padding: '14px 12px', textAlign: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSource(s.id, s.name)}
+                      title="Elimina fonte dal catalogo"
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        background: 'rgba(239, 68, 68, 0.08)',
+                        color: '#ef4444',
+                        border: '1px solid rgba(239, 68, 68, 0.25)',
+                        borderRadius: '8px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
