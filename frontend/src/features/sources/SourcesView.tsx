@@ -52,9 +52,24 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
   const [analysisBySource, setAnalysisBySource] = useState<Record<string, any>>({});
 
+  const handleAnalyzeSourceContent = async (source: any) => {
+    setAnalyzingId(source.id);
+    try {
+      const res = await ApiClient.analyzeSourceContent(source.id, false);
+      setAnalysisBySource((prev) => ({ ...prev, [source.id]: res }));
+    } catch (err) {
+      toast.error((err as Error).message || 'Errore durante analisi contenuto disco');
+    } finally {
+      setAnalyzingId(null);
+    }
+  };
+
   const openDetailModal = (source: any) => {
     setNotesDrafts((prev) => ({ ...prev, [source.id]: prev[source.id] ?? source.notes ?? '' }));
     setDetailModalSourceId(source.id);
+    if (!analysisBySource[source.id]) {
+      handleAnalyzeSourceContent(source);
+    }
   };
 
   const handleSaveNotes = async (source: any) => {
@@ -68,27 +83,6 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
       toast.error((err as Error).message || 'Errore salvataggio note');
     } finally {
       setSavingNoteId(null);
-    }
-  };
-
-  const handleAnalyzeSourceContent = async (source: any) => {
-    setAnalyzingId(source.id);
-    try {
-      const res = await ApiClient.analyzeSourceContent(source.id, true);
-      setAnalysisBySource((prev) => ({ ...prev, [source.id]: res }));
-      const currentNote = (notesDrafts[source.id] ?? source.notes ?? '').trim();
-      if (!currentNote && res.suggested_notes) {
-        setNotesDrafts((prev) => ({ ...prev, [source.id]: res.suggested_notes }));
-      }
-      toast.success(
-        res.engine_used?.startsWith('ai:')
-          ? `Analisi AI completata per "${source.name}"!`
-          : `Profilo euristico generato per "${source.name}"!`
-      );
-    } catch (err) {
-      toast.error((err as Error).message || 'Errore durante analisi contenuto disco');
-    } finally {
-      setAnalyzingId(null);
     }
   };
   const [folderSearchFilter, setFolderSearchFilter] = useState('');
@@ -920,39 +914,104 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                 </button>
               </div>
 
-              <div style={{ background: '#020617', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <FileText size={14} color="#38bdf8" /> Appunti & Descrizione del Disco
+              {/* Structured Disk Content Profile (auto-loaded) */}
+              <div style={{ background: '#020617', border: '1px solid #334155', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Contenuto del Disco
                   </span>
                   <button
                     type="button"
                     disabled={analyzingId === s.id}
                     onClick={() => handleAnalyzeSourceContent(s)}
                     style={{
-                      background: 'linear-gradient(135deg, #7c3aed, #6d28d9)',
-                      border: 'none',
-                      color: 'white',
-                      borderRadius: '8px',
-                      padding: '6px 12px',
-                      fontSize: '12px',
+                      background: '#1e293b',
+                      border: '1px solid #334155',
+                      color: '#cbd5e1',
+                      borderRadius: '6px',
+                      padding: '4px 10px',
+                      fontSize: '11px',
                       fontWeight: 600,
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '6px',
+                      gap: '5px',
                       cursor: analyzingId === s.id ? 'not-allowed' : 'pointer'
                     }}
                   >
-                    <Sparkles size={13} />
-                    {analyzingId === s.id ? 'Analisi in corso...' : 'Identifica Contenuto (Euristica + AI)'}
+                    <RefreshCw size={11} className={analyzingId === s.id ? 'spin' : ''} />
+                    {analyzingId === s.id ? 'Analisi...' : 'Aggiorna'}
                   </button>
                 </div>
 
+                {analyzingId === s.id && !analysis ? (
+                  <div style={{ padding: '16px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}>
+                    Analisi struttura, fotocamere e luoghi in corso...
+                  </div>
+                ) : analysis?.profile ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Dispositivi più ricorrenti</div>
+                      {analysis.profile.top_cameras?.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: '#cbd5e1' }}>
+                          {analysis.profile.top_cameras.slice(0, 6).map((c: any) => (
+                            <div key={c.camera} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                              <span>{c.camera}</span>
+                              <strong style={{ color: '#38bdf8', flexShrink: 0 }}>{c.count.toLocaleString('it-IT')}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '12px', color: '#64748b' }}>Nessun dato EXIF</div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Cartelle principali</div>
+                      {analysis.profile.top_folders?.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: '#cbd5e1' }}>
+                          {analysis.profile.top_folders.slice(0, 6).map((f: any) => (
+                            <div key={f.folder} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.folder}</span>
+                              <strong style={{ color: '#4ade80', flexShrink: 0 }}>{f.count.toLocaleString('it-IT')}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: '12px', color: '#64748b' }}>—</div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Anni &amp; Luoghi</div>
+                      <div style={{ fontSize: '12px', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <div>Periodo: <strong>{analysis.profile.date_span || 'N/D'}</strong></div>
+                        <div>
+                          Foto: <strong>{(analysis.profile.photo_count || 0).toLocaleString('it-IT')}</strong> · Video: <strong>{(analysis.profile.video_count || 0).toLocaleString('it-IT')}</strong>
+                        </div>
+                        {analysis.profile.top_places?.length > 0 && (
+                          <div style={{ color: '#94a3b8', lineHeight: 1.4 }}>
+                            Luoghi: <span style={{ color: '#e2e8f0' }}>{analysis.profile.top_places.slice(0, 5).map((p: any) => p.place).join(', ')}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '12px', color: '#64748b' }}>Nessun dato disponibile per questo disco.</div>
+                )}
+              </div>
+
+              {/* Manual Personal Notes */}
+              <div style={{ background: '#020617', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <FileText size={14} color="#38bdf8" /> Appunti Personali
+                </span>
+
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={currentDraft}
                   onChange={(e) => setNotesDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                  placeholder="Scrivi qui i tuoi appunti su cosa contiene questo disco (oppure premi Identifica Contenuto per generare un profilo automatico)..."
+                  placeholder="Scrivi qui eventuali appunti personali su questo disco..."
                   style={{
                     width: '100%',
                     background: '#0f172a',
@@ -987,82 +1046,6 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                   </button>
                 </div>
               </div>
-
-              {analysis && (
-                <div style={{ background: '#020617', border: '1px solid #334155', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: analysis.engine_used?.startsWith('ai:') ? '#c084fc' : '#38bdf8' }}>
-                      {analysis.engine_used?.startsWith('ai:')
-                        ? `Riassunto AI (${analysis.engine_used.replace('ai:', '')})`
-                        : 'Profilo Deterministico del Disco'}
-                    </span>
-                    {analysis.suggested_notes && currentDraft.trim() !== analysis.suggested_notes.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => setNotesDrafts((prev) => ({ ...prev, [s.id]: analysis.suggested_notes }))}
-                        style={{ background: '#0284c7', border: 'none', color: 'white', borderRadius: '6px', padding: '4px 10px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
-                      >
-                        Copia negli Appunti
-                      </button>
-                    )}
-                  </div>
-
-                  <div style={{ fontSize: '13px', color: '#e2e8f0', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
-                    {analysis.suggested_notes}
-                  </div>
-
-                  {analysis.profile && (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', borderTop: '1px solid #1e293b', paddingTop: '12px' }}>
-                      <div>
-                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Dispositivi più ricorrenti</div>
-                        {analysis.profile.top_cameras?.length > 0 ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px', color: '#cbd5e1' }}>
-                            {analysis.profile.top_cameras.slice(0, 5).map((c: any) => (
-                              <div key={c.camera} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                <span>{c.camera}</span>
-                                <strong style={{ color: '#38bdf8' }}>{c.count.toLocaleString('it-IT')}</strong>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: '12px', color: '#64748b' }}>Nessun dato EXIF</div>
-                        )}
-                      </div>
-
-                      <div>
-                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Cartelle principali</div>
-                        {analysis.profile.top_folders?.length > 0 ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px', color: '#cbd5e1' }}>
-                            {analysis.profile.top_folders.slice(0, 5).map((f: any) => (
-                              <div key={f.folder} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.folder}</span>
-                                <strong style={{ color: '#4ade80', flexShrink: 0 }}>{f.count.toLocaleString('it-IT')}</strong>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: '12px', color: '#64748b' }}>—</div>
-                        )}
-                      </div>
-
-                      <div>
-                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Anni & Luoghi</div>
-                        <div style={{ fontSize: '12px', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          <div>Periodo: <strong>{analysis.profile.date_span || 'N/D'}</strong></div>
-                          <div>
-                            Foto: <strong>{(analysis.profile.photo_count || 0).toLocaleString('it-IT')}</strong> · Video: <strong>{(analysis.profile.video_count || 0).toLocaleString('it-IT')}</strong>
-                          </div>
-                          {analysis.profile.top_places?.length > 0 && (
-                            <div style={{ color: '#94a3b8' }}>
-                              Luoghi: <span style={{ color: '#e2e8f0' }}>{analysis.profile.top_places.slice(0, 4).map((p: any) => p.place).join(', ')}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           </div>
         );
