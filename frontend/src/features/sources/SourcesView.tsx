@@ -17,7 +17,6 @@ import {
   RefreshCw,
   Copy,
   Database,
-  Clock,
   ShieldCheck,
   Search,
   Sparkles,
@@ -48,10 +47,15 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
 
   // Notes & AI Disk Content Analyzer state
   const [notesDrafts, setNotesDrafts] = useState<Record<string, string>>({});
-  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [detailModalSourceId, setDetailModalSourceId] = useState<string | null>(null);
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
   const [analysisBySource, setAnalysisBySource] = useState<Record<string, any>>({});
+
+  const openDetailModal = (source: any) => {
+    setNotesDrafts((prev) => ({ ...prev, [source.id]: prev[source.id] ?? source.notes ?? '' }));
+    setDetailModalSourceId(source.id);
+  };
 
   const handleSaveNotes = async (source: any) => {
     const draft = notesDrafts[source.id] ?? source.notes ?? '';
@@ -59,7 +63,6 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
     try {
       const updated = await ApiClient.updateSource(source.id, { notes: draft });
       setSources((prev) => prev.map((item) => (item.id === source.id ? { ...item, notes: updated.notes } : item)));
-      setEditingNoteId(null);
       toast.success(`Note salvate per "${source.name}"!`);
     } catch (err) {
       toast.error((err as Error).message || 'Errore salvataggio note');
@@ -76,7 +79,6 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
       const currentNote = (notesDrafts[source.id] ?? source.notes ?? '').trim();
       if (!currentNote && res.suggested_notes) {
         setNotesDrafts((prev) => ({ ...prev, [source.id]: res.suggested_notes }));
-        setEditingNoteId(source.id);
       }
       toast.success(
         res.engine_used?.startsWith('ai:')
@@ -592,445 +594,188 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
           </p>
         </div>
       ) : (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(430px, 1fr))',
-          gap: '20px'
-        }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {sources.map((s) => (
             <div
               key={s.id}
               style={{
                 background: 'linear-gradient(145deg, #1e293b 0%, #151f30 100%)',
                 border: '1px solid #334155',
-                borderRadius: '16px',
-                padding: '22px',
+                borderRadius: '14px',
+                padding: '16px 20px',
                 display: 'flex',
-                flexDirection: 'column',
+                alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: '18px',
-                boxShadow: '0 8px 24px -4px rgba(0, 0, 0, 0.35)',
-                transition: 'border-color 0.15s ease, box-shadow 0.15s ease'
+                gap: '20px',
+                flexWrap: 'wrap',
+                boxShadow: '0 4px 16px -4px rgba(0, 0, 0, 0.3)'
               }}
             >
-              <div>
-                {/* Header: Icon, Name, Role, Type and Status Pill */}
+              {/* Left: Icon, Name, Badges, Path, Notes preview */}
+              <div
+                onClick={() => openDetailModal(s)}
+                style={{ display: 'flex', alignItems: 'flex-start', gap: '14px', flex: '1 1 360px', minWidth: 0, cursor: 'pointer' }}
+                title="Clicca per aprire dettagli, appunti e analisi AI del disco"
+              >
                 <div style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '12px',
                   display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  gap: '12px',
-                  marginBottom: '16px'
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: s.status === 'online'
+                    ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(2, 132, 199, 0.08) 100%)'
+                    : 'linear-gradient(135deg, rgba(148, 163, 184, 0.15) 0%, rgba(71, 85, 105, 0.08) 100%)',
+                  border: `1px solid ${s.status === 'online' ? 'rgba(56, 189, 248, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
+                  flexShrink: 0
                 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                    <div style={{
-                      width: '46px',
-                      height: '46px',
-                      borderRadius: '12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: s.status === 'online'
-                        ? 'linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(2, 132, 199, 0.08) 100%)'
-                        : 'linear-gradient(135deg, rgba(148, 163, 184, 0.15) 0%, rgba(71, 85, 105, 0.08) 100%)',
-                      border: `1px solid ${s.status === 'online' ? 'rgba(56, 189, 248, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
-                      flexShrink: 0
-                    }}>
-                      <HardDrive size={24} color={s.status === 'online' ? '#38bdf8' : '#94a3b8'} />
-                    </div>
-
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <h4
-                        style={{
-                          fontSize: '17px',
-                          fontWeight: 700,
-                          color: '#f8fafc',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          letterSpacing: '-0.01em',
-                          margin: 0
-                        }}
-                        title={s.name}
-                      >
-                        {s.name}
-                      </h4>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
-                        <span style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '2px 8px',
-                          borderRadius: '6px',
-                          background: s.role === 'backup'
-                            ? 'rgba(34, 197, 94, 0.15)'
-                            : s.role === 'archive'
-                            ? 'rgba(168, 85, 247, 0.15)'
-                            : 'rgba(56, 189, 248, 0.15)',
-                          color: s.role === 'backup' ? '#4ade80' : s.role === 'archive' ? '#c084fc' : '#38bdf8',
-                          border: `1px solid ${s.role === 'backup' ? 'rgba(34, 197, 94, 0.3)' : s.role === 'archive' ? 'rgba(168, 85, 247, 0.3)' : 'rgba(56, 189, 248, 0.3)'}`
-                        }}>
-                          {s.role === 'backup' ? 'Backup' : s.role === 'archive' ? 'Archivio' : 'Primario'}
-                        </span>
-
-                        <span style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 500 }}>
-                          {s.source_type === 'external_drive'
-                            ? 'SSD / Disco Esterno'
-                            : s.source_type === 'browser_folder'
-                            ? 'Cartella Locale'
-                            : s.source_type}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Status Indicator */}
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '4px 10px',
-                    borderRadius: '20px',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    background: s.status === 'online' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.1)',
-                    color: s.status === 'online' ? '#34d399' : '#94a3b8',
-                    border: `1px solid ${s.status === 'online' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
-                    flexShrink: 0
-                  }}>
-                    <span style={{
-                      width: '7px',
-                      height: '7px',
-                      borderRadius: '50%',
-                      background: s.status === 'online' ? '#10b981' : '#64748b',
-                      boxShadow: s.status === 'online' ? '0 0 6px #10b981' : 'none'
-                    }} />
-                    {s.status === 'online' ? 'Collegato' : 'Non collegato'}
-                  </div>
+                  <HardDrive size={22} color={s.status === 'online' ? '#38bdf8' : '#94a3b8'} />
                 </div>
 
-                {/* Dashboard Metrics Panel */}
-                <div style={{
-                  background: '#090d16',
-                  border: '1px solid #1e293b',
-                  borderRadius: '12px',
-                  padding: '14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px'
-                }}>
-                  {/* Compact Stats Strip */}
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    flexWrap: 'wrap',
-                    background: '#0f172a',
-                    borderRadius: '8px',
-                    padding: '9px 12px',
-                    border: '1px solid #1e293b'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Database size={14} color="#38bdf8" />
-                      <span style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
-                        {(s.file_count || 0).toLocaleString('it-IT')}
-                      </span>
-                      <span style={{ fontSize: '12px', color: '#94a3b8' }}>file</span>
-                    </div>
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#94a3b8' }}
-                      title={s.last_scanned_at ? new Date(s.last_scanned_at).toLocaleString() : 'Mai'}
-                    >
-                      <Clock size={13} color="#64748b" />
-                      <span>Ultima scansione: <strong style={{ color: '#cbd5e1' }}>{formatDate(s.last_scanned_at)}</strong></span>
-                    </div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <h4 style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc', margin: 0 }}>
+                      {s.name}
+                    </h4>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      background: s.status === 'online' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.1)',
+                      color: s.status === 'online' ? '#34d399' : '#94a3b8',
+                      border: `1px solid ${s.status === 'online' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(148, 163, 184, 0.2)'}`,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px'
+                    }}>
+                      <span style={{
+                        width: '6px',
+                        height: '6px',
+                        borderRadius: '50%',
+                        background: s.status === 'online' ? '#10b981' : '#64748b'
+                      }} />
+                      {s.status === 'online' ? 'Collegato' : 'Non collegato'}
+                    </span>
+                    <span style={{
+                      fontSize: '10px',
+                      fontWeight: 600,
+                      padding: '2px 7px',
+                      borderRadius: '6px',
+                      background: s.role === 'backup'
+                        ? 'rgba(34, 197, 94, 0.15)'
+                        : s.role === 'archive'
+                        ? 'rgba(168, 85, 247, 0.15)'
+                        : 'rgba(56, 189, 248, 0.15)',
+                      color: s.role === 'backup' ? '#4ade80' : s.role === 'archive' ? '#c084fc' : '#38bdf8'
+                    }}>
+                      {s.role === 'backup' ? 'Backup' : s.role === 'archive' ? 'Archivio' : 'Primario'}
+                    </span>
                   </div>
 
-                  {/* Path with Copy Button */}
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    background: '#0f172a',
-                    border: '1px solid #1e293b',
-                    borderRadius: '8px',
-                    padding: '8px 10px',
-                    fontSize: '11px',
-                    gap: '8px'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
-                      <Folder size={13} color="#94a3b8" style={{ flexShrink: 0 }} />
-                      <span
-                        style={{
-                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                          color: '#94a3b8',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap'
-                        }}
-                        title={s.root_path || 'Selezionata dal browser'}
-                      >
-                        {s.root_path || 'Cartella selezionata via browser'}
-                      </span>
-                    </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', fontSize: '12px', color: '#94a3b8' }}>
+                    <span style={{ fontFamily: 'monospace', color: '#cbd5e1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {s.root_path || 'Browser / Nessun percorso'}
+                    </span>
                     {s.root_path && (
                       <button
                         type="button"
-                        onClick={() => handleCopyPath(s.root_path)}
+                        onClick={(e) => { e.stopPropagation(); handleCopyPath(s.root_path); }}
                         title="Copia percorso"
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: '#64748b',
-                          cursor: 'pointer',
-                          padding: '2px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          flexShrink: 0
-                        }}
+                        style={{ background: 'transparent', border: 'none', color: '#64748b', cursor: 'pointer', padding: '2px', display: 'inline-flex', flexShrink: 0 }}
                       >
-                        <Copy size={13} />
+                        <Copy size={12} />
                       </button>
                     )}
                   </div>
 
-                  {/* Active Exclusions Chip */}
-                  {s.excluded_paths && (
-                    <div
-                      onClick={() => handleOpenExclusionsModal(s)}
-                      style={{
-                        cursor: 'pointer',
-                        fontSize: '11px',
-                        color: '#f59e0b',
-                        background: 'rgba(245, 158, 11, 0.08)',
-                        border: '1px solid rgba(245, 158, 11, 0.25)',
-                        borderRadius: '8px',
-                        padding: '6px 10px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '6px'
-                      }}
-                      title="Clicca per modificare le esclusioni"
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
-                        <FolderX size={13} style={{ flexShrink: 0 }} />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          <strong>Esclusioni:</strong> {s.excluded_paths}
-                        </span>
-                      </div>
-                      <span style={{ fontSize: '10px', textDecoration: 'underline', flexShrink: 0 }}>Modifica</span>
-                    </div>
-                  )}
-
-                  {/* Descriptive Notes & AI Content Identifier */}
-                  {(() => {
-                    const isEditing = editingNoteId === s.id;
-                    const currentDraft = notesDrafts[s.id] ?? s.notes ?? '';
-                    const analysis = analysisBySource[s.id];
-                    return (
-                      <div style={{
-                        background: '#0f172a',
-                        border: '1px solid #1e293b',
-                        borderRadius: '8px',
-                        padding: '10px 12px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '8px'
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '5px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
-                            <FileText size={12} color="#38bdf8" /> Appunti Disco
-                          </span>
-                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isEditing) {
-                                  setEditingNoteId(null);
-                                } else {
-                                  setNotesDrafts((prev) => ({ ...prev, [s.id]: s.notes ?? '' }));
-                                  setEditingNoteId(s.id);
-                                }
-                              }}
-                              style={{
-                                background: '#1e293b',
-                                border: '1px solid #334155',
-                                color: '#cbd5e1',
-                                borderRadius: '6px',
-                                padding: '3px 9px',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                cursor: 'pointer'
-                              }}
-                            >
-                              {isEditing ? 'Annulla' : (s.notes ? 'Modifica' : '+ Aggiungi')}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={analyzingId === s.id}
-                              onClick={() => handleAnalyzeSourceContent(s)}
-                              style={{
-                                background: 'rgba(124, 58, 237, 0.16)',
-                                border: '1px solid rgba(168, 85, 247, 0.4)',
-                                color: '#e9d5ff',
-                                borderRadius: '6px',
-                                padding: '3px 9px',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                cursor: analyzingId === s.id ? 'not-allowed' : 'pointer'
-                              }}
-                            >
-                              <Sparkles size={11} color="#c084fc" />
-                              {analyzingId === s.id ? 'Analisi...' : 'Analizza AI'}
-                            </button>
-                          </div>
-                        </div>
-
-                        {isEditing ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            <textarea
-                              rows={3}
-                              autoFocus
-                              value={currentDraft}
-                              onChange={(e) => setNotesDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                              placeholder="Scrivi appunti su questo disco (es. Foto iPhone 2015–2024, backup matrimonio...)"
-                              style={{
-                                width: '100%',
-                                background: '#020617',
-                                border: '1px solid #38bdf8',
-                                borderRadius: '6px',
-                                padding: '8px 10px',
-                                color: '#f8fafc',
-                                fontSize: '12px',
-                                lineHeight: 1.45,
-                                resize: 'vertical',
-                                fontFamily: 'inherit'
-                              }}
-                            />
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
-                              <button
-                                type="button"
-                                disabled={savingNoteId === s.id}
-                                onClick={() => handleSaveNotes(s)}
-                                style={{
-                                  background: '#059669',
-                                  border: 'none',
-                                  color: 'white',
-                                  borderRadius: '6px',
-                                  padding: '5px 12px',
-                                  fontSize: '11px',
-                                  fontWeight: 600,
-                                  cursor: savingNoteId === s.id ? 'not-allowed' : 'pointer'
-                                }}
-                              >
-                                {savingNoteId === s.id ? 'Salvataggio...' : 'Salva Note'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div
-                            onClick={() => {
-                              setNotesDrafts((prev) => ({ ...prev, [s.id]: s.notes ?? '' }));
-                              setEditingNoteId(s.id);
-                            }}
-                            style={{
-                              fontSize: '12px',
-                              color: s.notes ? '#e2e8f0' : '#64748b',
-                              lineHeight: 1.45,
-                              cursor: 'pointer',
-                              fontStyle: s.notes ? 'normal' : 'italic',
-                              whiteSpace: 'pre-wrap'
-                            }}
-                          >
-                            {s.notes || 'Nessun appunto salvato. Clicca "+ Aggiungi" o "Analizza AI".'}
-                          </div>
-                        )}
-
-                        {analysis && (
-                          <div style={{ fontSize: '11px', color: '#cbd5e1', background: '#020617', border: '1px solid #334155', borderRadius: '6px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                              <span style={{ fontWeight: 700, color: analysis.engine_used?.startsWith('ai:') ? '#c084fc' : '#38bdf8' }}>
-                                {analysis.engine_used?.startsWith('ai:') ? `Analisi AI (${analysis.engine_used.replace('ai:', '')})` : 'Analisi Deterministica'}
-                              </span>
-                              {analysis.suggested_notes && currentDraft.trim() !== analysis.suggested_notes.trim() && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setNotesDrafts((prev) => ({ ...prev, [s.id]: analysis.suggested_notes }));
-                                    setEditingNoteId(s.id);
-                                  }}
-                                  style={{ background: '#0284c7', border: 'none', color: 'white', borderRadius: '4px', padding: '2px 7px', fontSize: '10px', fontWeight: 600, cursor: 'pointer' }}
-                                >
-                                  Applica alle note
-                                </button>
-                              )}
-                            </div>
-                            <div style={{ color: '#e2e8f0', lineHeight: 1.4 }}>{analysis.suggested_notes}</div>
-                            {analysis.profile && (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', color: '#94a3b8', fontSize: '10px' }}>
-                                {analysis.profile.date_span && <span>Periodo: <strong style={{ color: '#cbd5e1' }}>{analysis.profile.date_span}</strong></span>}
-                                {analysis.profile.top_cameras?.length > 0 && (
-                                  <span>· Top cam: <strong style={{ color: '#cbd5e1' }}>{analysis.profile.top_cameras[0].camera}</strong></span>
-                                )}
-                                {analysis.profile.top_places?.length > 0 && (
-                                  <span>· Luoghi: <strong style={{ color: '#cbd5e1' }}>{analysis.profile.top_places.slice(0, 3).map((p: any) => p.place).join(', ')}</strong></span>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
+                  <div style={{
+                    marginTop: '6px',
+                    fontSize: '12px',
+                    color: s.notes ? '#cbd5e1' : '#64748b',
+                    fontStyle: s.notes ? 'normal' : 'italic',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap'
+                  }}>
+                    {s.notes ? s.notes : 'Nessun appunto — clicca per aggiungere note o analizzare con AI'}
+                  </div>
                 </div>
               </div>
 
-              {/* Action Buttons Footer */}
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              {/* Middle: Compact Metrics */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '24px', flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748b' }}>File indicizzati</div>
+                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc' }}>
+                    {(s.file_count || 0).toLocaleString('it-IT')}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748b' }}>Ultima scansione</div>
+                  <div style={{ fontSize: '13px', fontWeight: 600, color: '#cbd5e1' }}>
+                    {formatDate(s.last_scanned_at)}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Action Buttons */}
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => openDetailModal(s)}
+                  style={{
+                    padding: '8px 12px',
+                    background: 'rgba(124, 58, 237, 0.16)',
+                    color: '#e9d5ff',
+                    border: '1px solid rgba(168, 85, 247, 0.4)',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Sparkles size={13} color="#c084fc" /> Dettagli & AI
+                </button>
+
                 {s.status === 'online' ? (
                   <>
                     <button
                       onClick={() => onStartScanForSource(s)}
                       style={{
-                        flex: 1,
                         background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
                         color: 'white',
                         border: 'none',
-                        borderRadius: '10px',
-                        padding: '10px 14px',
-                        fontSize: '13px',
+                        borderRadius: '8px',
+                        padding: '8px 13px',
+                        fontSize: '12px',
                         fontWeight: 600,
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '7px',
-                        cursor: 'pointer',
-                        boxShadow: '0 2px 8px rgba(2, 132, 199, 0.3)'
+                        gap: '6px',
+                        cursor: 'pointer'
                       }}
                     >
-                      <Play size={14} fill="white" />
-                      Scansiona
+                      <Play size={13} fill="white" /> Scansiona
                     </button>
                     <button
                       onClick={() => handleVerifySource(s)}
                       disabled={verifyingSourceId === s.id}
-                      title="Verifica Integrità (<1s): rileva file eliminati dal Finder"
                       style={{
-                        padding: '10px 12px',
-                        background: '#1e293b',
+                        padding: '8px 11px',
+                        background: '#0f172a',
                         color: '#38bdf8',
                         border: '1px solid #334155',
-                        borderRadius: '10px',
+                        borderRadius: '8px',
                         fontSize: '12px',
                         fontWeight: 600,
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        gap: '5px',
                         cursor: verifyingSourceId === s.id ? 'wait' : 'pointer'
                       }}
                     >
@@ -1041,46 +786,42 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                 ) : (
                   <button
                     onClick={() => handleCheckDriveConnection(s)}
-                    title="Verifica se il disco è stato collegato al Mac"
                     style={{
-                      flex: 1,
-                      background: '#1e293b',
+                      background: '#0f172a',
                       color: '#e2e8f0',
                       border: '1px solid #475569',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      padding: '8px 12px',
                       fontSize: '12px',
                       fontWeight: 600,
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '7px',
+                      gap: '6px',
                       cursor: 'pointer'
                     }}
                   >
-                    <RefreshCw size={13} color="#38bdf8" />
-                    Verifica Connessione
+                    <RefreshCw size={13} color="#38bdf8" /> Verifica
                   </button>
                 )}
 
                 <button
                   onClick={() => handleOpenExclusionsModal(s)}
-                  title="Gestisci cartelle ed esclusioni dal catalogo"
+                  title={s.excluded_paths ? `Esclusioni: ${s.excluded_paths}` : 'Gestisci esclusioni'}
                   style={{
-                    padding: '10px 14px',
-                    background: s.excluded_paths ? 'rgba(245, 158, 11, 0.12)' : '#1e293b',
+                    padding: '8px 11px',
+                    background: s.excluded_paths ? 'rgba(245, 158, 11, 0.12)' : '#0f172a',
                     color: s.excluded_paths ? '#f59e0b' : '#cbd5e1',
                     border: `1px solid ${s.excluded_paths ? 'rgba(245, 158, 11, 0.35)' : '#334155'}`,
-                    borderRadius: '10px',
+                    borderRadius: '8px',
                     fontSize: '12px',
                     fontWeight: 600,
-                    display: 'flex',
+                    display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '6px',
+                    gap: '5px',
                     cursor: 'pointer'
                   }}
                 >
-                  <FolderX size={14} color={s.excluded_paths ? '#f59e0b' : '#94a3b8'} />
+                  <FolderX size={13} color={s.excluded_paths ? '#f59e0b' : '#94a3b8'} />
                   Esclusioni
                 </button>
 
@@ -1088,24 +829,243 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                   onClick={() => handleDeleteSource(s.id, s.name)}
                   title="Elimina fonte dal catalogo"
                   style={{
-                    padding: '10px',
+                    padding: '8px 9px',
                     background: 'rgba(239, 68, 68, 0.08)',
                     color: '#ef4444',
                     border: '1px solid rgba(239, 68, 68, 0.25)',
-                    borderRadius: '10px',
+                    borderRadius: '8px',
                     cursor: 'pointer',
-                    display: 'flex',
+                    display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center'
                   }}
                 >
-                  <Trash2 size={15} />
+                  <Trash2 size={14} />
                 </button>
               </div>
             </div>
           ))}
         </div>
       )}
+
+      {/* Dedicated Disk Detail, Notes & AI Analyzer Modal */}
+      {detailModalSourceId && (() => {
+        const s = sources.find((item) => item.id === detailModalSourceId);
+        if (!s) return null;
+        const currentDraft = notesDrafts[s.id] ?? s.notes ?? '';
+        const isDirty = currentDraft !== (s.notes ?? '');
+        const analysis = analysisBySource[s.id];
+
+        return (
+          <div
+            onClick={() => setDetailModalSourceId(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(2, 6, 23, 0.8)',
+              backdropFilter: 'blur(4px)',
+              zIndex: 300,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '20px'
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: '720px',
+                maxHeight: '88vh',
+                overflowY: 'auto',
+                background: '#0f172a',
+                border: '1px solid #334155',
+                borderRadius: '16px',
+                padding: '24px',
+                color: '#f8fafc',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '18px'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <HardDrive size={20} color="#38bdf8" />
+                    <h3 style={{ margin: 0, fontSize: '19px', fontWeight: 700 }}>{s.name}</h3>
+                    <span style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      background: s.status === 'online' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(148, 163, 184, 0.1)',
+                      color: s.status === 'online' ? '#34d399' : '#94a3b8'
+                    }}>
+                      {s.status === 'online' ? 'Collegato' : 'Non collegato'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '6px', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+                    <span>Percorso: <code style={{ color: '#cbd5e1' }}>{s.root_path || 'N/D'}</code></span>
+                    <span>File indicizzati: <strong style={{ color: '#f8fafc' }}>{(s.file_count || 0).toLocaleString('it-IT')}</strong></span>
+                    <span>Ultima scansione: <strong style={{ color: '#f8fafc' }}>{formatDate(s.last_scanned_at)}</strong></span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailModalSourceId(null)}
+                  style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '4px' }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div style={{ background: '#020617', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <FileText size={14} color="#38bdf8" /> Appunti & Descrizione del Disco
+                  </span>
+                  <button
+                    type="button"
+                    disabled={analyzingId === s.id}
+                    onClick={() => handleAnalyzeSourceContent(s)}
+                    style={{
+                      background: 'linear-gradient(135deg, #7c3aed, #6d28d9)',
+                      border: 'none',
+                      color: 'white',
+                      borderRadius: '8px',
+                      padding: '6px 12px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      cursor: analyzingId === s.id ? 'not-allowed' : 'pointer'
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    {analyzingId === s.id ? 'Analisi in corso...' : 'Identifica Contenuto (Euristica + AI)'}
+                  </button>
+                </div>
+
+                <textarea
+                  rows={4}
+                  value={currentDraft}
+                  onChange={(e) => setNotesDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                  placeholder="Scrivi qui i tuoi appunti su cosa contiene questo disco (oppure premi Identifica Contenuto per generare un profilo automatico)..."
+                  style={{
+                    width: '100%',
+                    background: '#0f172a',
+                    border: '1px solid #334155',
+                    borderRadius: '8px',
+                    padding: '10px 12px',
+                    color: '#f8fafc',
+                    fontSize: '13px',
+                    lineHeight: 1.5,
+                    resize: 'vertical',
+                    fontFamily: 'inherit'
+                  }}
+                />
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                  <button
+                    type="button"
+                    disabled={!isDirty || savingNoteId === s.id}
+                    onClick={() => handleSaveNotes(s)}
+                    style={{
+                      background: isDirty ? '#059669' : '#1e293b',
+                      border: 'none',
+                      color: isDirty ? 'white' : '#64748b',
+                      borderRadius: '8px',
+                      padding: '7px 14px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: isDirty && savingNoteId !== s.id ? 'pointer' : 'not-allowed'
+                    }}
+                  >
+                    {savingNoteId === s.id ? 'Salvataggio...' : 'Salva Note'}
+                  </button>
+                </div>
+              </div>
+
+              {analysis && (
+                <div style={{ background: '#020617', border: '1px solid #334155', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: analysis.engine_used?.startsWith('ai:') ? '#c084fc' : '#38bdf8' }}>
+                      {analysis.engine_used?.startsWith('ai:')
+                        ? `Riassunto AI (${analysis.engine_used.replace('ai:', '')})`
+                        : 'Profilo Deterministico del Disco'}
+                    </span>
+                    {analysis.suggested_notes && currentDraft.trim() !== analysis.suggested_notes.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setNotesDrafts((prev) => ({ ...prev, [s.id]: analysis.suggested_notes }))}
+                        style={{ background: '#0284c7', border: 'none', color: 'white', borderRadius: '6px', padding: '4px 10px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        Copia negli Appunti
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ fontSize: '13px', color: '#e2e8f0', lineHeight: 1.5 }}>
+                    {analysis.suggested_notes}
+                  </div>
+
+                  {analysis.profile && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', borderTop: '1px solid #1e293b', paddingTop: '12px' }}>
+                      <div>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Dispositivi più ricorrenti</div>
+                        {analysis.profile.top_cameras?.length > 0 ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px', color: '#cbd5e1' }}>
+                            {analysis.profile.top_cameras.slice(0, 5).map((c: any) => (
+                              <div key={c.camera} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                                <span>{c.camera}</span>
+                                <strong style={{ color: '#38bdf8' }}>{c.count.toLocaleString('it-IT')}</strong>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '12px', color: '#64748b' }}>Nessun dato EXIF</div>
+                        )}
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Cartelle principali</div>
+                        {analysis.profile.top_folders?.length > 0 ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '12px', color: '#cbd5e1' }}>
+                            {analysis.profile.top_folders.slice(0, 5).map((f: any) => (
+                              <div key={f.folder} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.folder}</span>
+                                <strong style={{ color: '#4ade80', flexShrink: 0 }}>{f.count.toLocaleString('it-IT')}</strong>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div style={{ fontSize: '12px', color: '#64748b' }}>—</div>
+                        )}
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', marginBottom: '6px' }}>Anni & Luoghi</div>
+                        <div style={{ fontSize: '12px', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <div>Periodo: <strong>{analysis.profile.date_span || 'N/D'}</strong></div>
+                          <div>
+                            Foto: <strong>{(analysis.profile.photo_count || 0).toLocaleString('it-IT')}</strong> · Video: <strong>{(analysis.profile.video_count || 0).toLocaleString('it-IT')}</strong>
+                          </div>
+                          {analysis.profile.top_places?.length > 0 && (
+                            <div style={{ color: '#94a3b8' }}>
+                              Luoghi: <span style={{ color: '#e2e8f0' }}>{analysis.profile.top_places.slice(0, 4).map((p: any) => p.place).join(', ')}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Confronta & Sincronizza Dischi Panel */}
       {sources.length >= 2 && (
