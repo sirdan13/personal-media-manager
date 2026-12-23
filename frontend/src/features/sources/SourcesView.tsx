@@ -72,13 +72,14 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
     }
   };
 
-  const handleSaveNotes = async (source: any) => {
-    const draft = notesDrafts[source.id] ?? source.notes ?? '';
+  const handleSaveNotes = async (source: any, overrideText?: string) => {
+    const draft = overrideText !== undefined ? overrideText : (notesDrafts[source.id] ?? source.notes ?? '');
     setSavingNoteId(source.id);
     try {
       const updated = await ApiClient.updateSource(source.id, { notes: draft });
+      setNotesDrafts((prev) => ({ ...prev, [source.id]: updated.notes ?? '' }));
       setSources((prev) => prev.map((item) => (item.id === source.id ? { ...item, notes: updated.notes } : item)));
-      toast.success(`Note salvate per "${source.name}"!`);
+      toast.success(draft ? `Note salvate per "${source.name}"!` : `Note eliminate per "${source.name}".`);
     } catch (err) {
       toast.error((err as Error).message || 'Errore salvataggio note');
     } finally {
@@ -1027,6 +1028,25 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                 />
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                  {(Boolean(s.notes) || currentDraft.length > 0) && (
+                    <button
+                      type="button"
+                      disabled={savingNoteId === s.id}
+                      onClick={() => handleSaveNotes(s, '')}
+                      style={{
+                        background: 'rgba(239, 68, 68, 0.12)',
+                        border: '1px solid rgba(239, 68, 68, 0.35)',
+                        color: '#fca5a5',
+                        borderRadius: '8px',
+                        padding: '7px 12px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: savingNoteId !== s.id ? 'pointer' : 'not-allowed'
+                      }}
+                    >
+                      Elimina Note
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={!isDirty || savingNoteId === s.id}
