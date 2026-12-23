@@ -1007,7 +1007,7 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                     )}
                   </div>
 
-                  <div style={{ fontSize: '13px', color: '#e2e8f0', lineHeight: 1.5 }}>
+                  <div style={{ fontSize: '13px', color: '#e2e8f0', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
                     {analysis.suggested_notes}
                   </div>
 

@@ -1116,24 +1116,24 @@ def analyze_source_content(
         return f"{b} B"
 
     parts_desc = [
-        f"{total_files:,} file ({_fmt_gb(total_bytes)} · {photo_count:,} foto, {video_count:,} video"
+        f"• Contenuto: {total_files:,} file ({_fmt_gb(total_bytes)} · {photo_count:,} foto, {video_count:,} video"
         + (f", {raw_count:,} RAW" if raw_count else "")
         + ")"
     ]
     if date_span != "N/D":
         yr_top_str = ", ".join(str(y["year"]) for y in top_years[:3])
-        parts_desc.append(f"Periodo: {date_span} (picchi: {yr_top_str})")
+        parts_desc.append(f"• Periodo: {date_span} (picchi: {yr_top_str})")
     if top_cameras:
         cam_str = ", ".join(f"{c['camera']} ({c['count']:,})" for c in top_cameras[:3])
-        parts_desc.append(f"Dispositivi: {cam_str}")
+        parts_desc.append(f"• Dispositivi: {cam_str}")
     if top_folders:
         fld_str = ", ".join(f"{f['folder']} ({f['count']:,})" for f in top_folders[:4])
-        parts_desc.append(f"Cartelle: {fld_str}")
+        parts_desc.append(f"• Cartelle: {fld_str}")
     if top_places:
         pl_str = ", ".join(p["place"] for p in top_places[:4])
-        parts_desc.append(f"Luoghi: {pl_str}")
+        parts_desc.append(f"• Luoghi: {pl_str}")
 
-    deterministic_summary = ". ".join(parts_desc) + "."
+    deterministic_summary = "\n".join(parts_desc)
 
     suggested_notes = deterministic_summary
     engine_used = "heuristic"
@@ -1167,13 +1167,18 @@ def analyze_source_content(
                 user_id=user_id,
                 feature="disk_analyzer",
                 system_prompt=(
-                    "Sei un assistente per l'organizzazione di archivi fotografici. "
-                    "Dato il profilo statistico di un disco, scrivi in italiano una descrizione concisa (2-4 frasi) "
-                    "che identifichi chiaramente cosa contiene il disco (dispositivi, periodo, tipologia di cartelle/eventi, luoghi)."
+                    "Sei un analista tecnico di archivi media. "
+                    "Dato il profilo di un disco, restituisci SOLO una scheda sintetica in italiano a bullet point (massimo 5 righe, usa '• '), "
+                    "senza frasi narrative o introduzioni. Formato richiesto:\n"
+                    "• Tipo: <ruolo/natura archivio in 3-6 parole>\n"
+                    "• Periodo: <anni principali>\n"
+                    "• Dispositivi: <top camere/telefoni>\n"
+                    "• Cartelle/Eventi: <temi o cartelle principali>\n"
+                    "• Luoghi: <città/paesi principali, solo se presenti>"
                 ),
                 user_prompt=_json.dumps(compact_profile, ensure_ascii=False),
                 schema=schema,
-                cache_input=_json.dumps(compact_profile, sort_keys=True),
+                cache_input=_json.dumps({"v": "bullet_v2", "profile": compact_profile}, sort_keys=True),
             )
             if ai_res and isinstance(ai_res.data, dict) and ai_res.data.get("summary"):
                 suggested_notes = ai_res.data["summary"].strip()
