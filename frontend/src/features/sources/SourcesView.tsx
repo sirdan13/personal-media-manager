@@ -48,6 +48,7 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
 
   // Notes & AI Disk Content Analyzer state
   const [notesDrafts, setNotesDrafts] = useState<Record<string, string>>({});
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
   const [analysisBySource, setAnalysisBySource] = useState<Record<string, any>>({});
@@ -58,6 +59,7 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
     try {
       const updated = await ApiClient.updateSource(source.id, { notes: draft });
       setSources((prev) => prev.map((item) => (item.id === source.id ? { ...item, notes: updated.notes } : item)));
+      setEditingNoteId(null);
       toast.success(`Note salvate per "${source.name}"!`);
     } catch (err) {
       toast.error((err as Error).message || 'Errore salvataggio note');
@@ -74,6 +76,7 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
       const currentNote = (notesDrafts[source.id] ?? source.notes ?? '').trim();
       if (!currentNote && res.suggested_notes) {
         setNotesDrafts((prev) => ({ ...prev, [source.id]: res.suggested_notes }));
+        setEditingNoteId(source.id);
       }
       toast.success(
         res.engine_used?.startsWith('ai:')
@@ -591,7 +594,7 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
       ) : (
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(430px, 1fr))',
           gap: '20px'
         }}>
           {sources.map((s) => (
@@ -716,47 +719,31 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                   flexDirection: 'column',
                   gap: '12px'
                 }}>
-                  {/* Two Stats Columns */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div style={{
-                      background: '#0f172a',
-                      borderRadius: '8px',
-                      padding: '10px 12px',
-                      border: '1px solid #1e293b'
-                    }}>
-                      <div style={{ fontSize: '11px', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
-                        <Database size={13} color="#38bdf8" />
-                        File indicizzati
-                      </div>
-                      <div style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc' }}>
+                  {/* Compact Stats Strip */}
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                    background: '#0f172a',
+                    borderRadius: '8px',
+                    padding: '9px 12px',
+                    border: '1px solid #1e293b'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <Database size={14} color="#38bdf8" />
+                      <span style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
                         {(s.file_count || 0).toLocaleString('it-IT')}
-                      </div>
+                      </span>
+                      <span style={{ fontSize: '12px', color: '#94a3b8' }}>file</span>
                     </div>
-
-                    <div style={{
-                      background: '#0f172a',
-                      borderRadius: '8px',
-                      padding: '10px 12px',
-                      border: '1px solid #1e293b'
-                    }}>
-                      <div style={{ fontSize: '11px', color: '#94a3b8', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
-                        <Clock size={13} color="#94a3b8" />
-                        Ultima scansione
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          color: '#cbd5e1',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          marginTop: '4px'
-                        }}
-                        title={s.last_scanned_at ? new Date(s.last_scanned_at).toLocaleString() : 'Mai'}
-                      >
-                        {formatDate(s.last_scanned_at)}
-                      </div>
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#94a3b8' }}
+                      title={s.last_scanned_at ? new Date(s.last_scanned_at).toLocaleString() : 'Mai'}
+                    >
+                      <Clock size={13} color="#64748b" />
+                      <span>Ultima scansione: <strong style={{ color: '#cbd5e1' }}>{formatDate(s.last_scanned_at)}</strong></span>
                     </div>
                   </div>
 
@@ -837,97 +824,149 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                     </div>
                   )}
 
-                  {/* Disconnected Notice */}
-                  {s.status === 'offline' && s.root_path && (
-                    <div style={{
-                      fontSize: '11px',
-                      color: '#94a3b8',
-                      background: 'rgba(30, 41, 59, 0.5)',
-                      border: '1px dashed #334155',
-                      borderRadius: '8px',
-                      padding: '7px 10px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '7px'
-                    }}>
-                      <Info size={13} color="#64748b" style={{ flexShrink: 0 }} />
-                      <span>Disco USB non presente in /Volumes. Collega il cavo al Mac per scansionare.</span>
-                    </div>
-                  )}
-
                   {/* Descriptive Notes & AI Content Identifier */}
                   {(() => {
+                    const isEditing = editingNoteId === s.id;
                     const currentDraft = notesDrafts[s.id] ?? s.notes ?? '';
-                    const isDirty = currentDraft !== (s.notes ?? '');
                     const analysis = analysisBySource[s.id];
                     return (
                       <div style={{
-                        background: 'rgba(2, 6, 23, 0.55)',
+                        background: '#0f172a',
                         border: '1px solid #1e293b',
                         borderRadius: '8px',
-                        padding: '10px',
+                        padding: '10px 12px',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: '8px'
                       }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                            <FileText size={12} color="#38bdf8" /> Appunti & Descrizione Disco
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: '5px', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                            <FileText size={12} color="#38bdf8" /> Appunti Disco
                           </span>
-                          <button
-                            type="button"
-                            disabled={analyzingId === s.id}
-                            onClick={() => handleAnalyzeSourceContent(s)}
-                            style={{
-                              background: 'rgba(124, 58, 237, 0.16)',
-                              border: '1px solid rgba(168, 85, 247, 0.4)',
-                              color: '#e9d5ff',
-                              borderRadius: '6px',
-                              padding: '3px 8px',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              cursor: analyzingId === s.id ? 'not-allowed' : 'pointer'
-                            }}
-                          >
-                            <Sparkles size={11} color="#c084fc" />
-                            {analyzingId === s.id ? 'Analisi...' : 'Identifica Contenuto (AI / Euristica)'}
-                          </button>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditing) {
+                                  setEditingNoteId(null);
+                                } else {
+                                  setNotesDrafts((prev) => ({ ...prev, [s.id]: s.notes ?? '' }));
+                                  setEditingNoteId(s.id);
+                                }
+                              }}
+                              style={{
+                                background: '#1e293b',
+                                border: '1px solid #334155',
+                                color: '#cbd5e1',
+                                borderRadius: '6px',
+                                padding: '3px 9px',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {isEditing ? 'Annulla' : (s.notes ? 'Modifica' : '+ Aggiungi')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={analyzingId === s.id}
+                              onClick={() => handleAnalyzeSourceContent(s)}
+                              style={{
+                                background: 'rgba(124, 58, 237, 0.16)',
+                                border: '1px solid rgba(168, 85, 247, 0.4)',
+                                color: '#e9d5ff',
+                                borderRadius: '6px',
+                                padding: '3px 9px',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                cursor: analyzingId === s.id ? 'not-allowed' : 'pointer'
+                              }}
+                            >
+                              <Sparkles size={11} color="#c084fc" />
+                              {analyzingId === s.id ? 'Analisi...' : 'Analizza AI'}
+                            </button>
+                          </div>
                         </div>
 
-                        <textarea
-                          rows={2}
-                          value={currentDraft}
-                          onChange={(e) => setNotesDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
-                          placeholder="Scrivi appunti su questo disco (es. Foto iPhone 2015–2024, backup matrimonio...) o clicca Identifica Contenuto..."
-                          style={{
-                            width: '100%',
-                            background: '#0f172a',
-                            border: '1px solid #334155',
-                            borderRadius: '6px',
-                            padding: '6px 8px',
-                            color: '#f8fafc',
-                            fontSize: '12px',
-                            resize: 'vertical',
-                            fontFamily: 'inherit'
-                          }}
-                        />
+                        {isEditing ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <textarea
+                              rows={3}
+                              autoFocus
+                              value={currentDraft}
+                              onChange={(e) => setNotesDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                              placeholder="Scrivi appunti su questo disco (es. Foto iPhone 2015–2024, backup matrimonio...)"
+                              style={{
+                                width: '100%',
+                                background: '#020617',
+                                border: '1px solid #38bdf8',
+                                borderRadius: '6px',
+                                padding: '8px 10px',
+                                color: '#f8fafc',
+                                fontSize: '12px',
+                                lineHeight: 1.45,
+                                resize: 'vertical',
+                                fontFamily: 'inherit'
+                              }}
+                            />
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
+                              <button
+                                type="button"
+                                disabled={savingNoteId === s.id}
+                                onClick={() => handleSaveNotes(s)}
+                                style={{
+                                  background: '#059669',
+                                  border: 'none',
+                                  color: 'white',
+                                  borderRadius: '6px',
+                                  padding: '5px 12px',
+                                  fontSize: '11px',
+                                  fontWeight: 600,
+                                  cursor: savingNoteId === s.id ? 'not-allowed' : 'pointer'
+                                }}
+                              >
+                                {savingNoteId === s.id ? 'Salvataggio...' : 'Salva Note'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => {
+                              setNotesDrafts((prev) => ({ ...prev, [s.id]: s.notes ?? '' }));
+                              setEditingNoteId(s.id);
+                            }}
+                            style={{
+                              fontSize: '12px',
+                              color: s.notes ? '#e2e8f0' : '#64748b',
+                              lineHeight: 1.45,
+                              cursor: 'pointer',
+                              fontStyle: s.notes ? 'normal' : 'italic',
+                              whiteSpace: 'pre-wrap'
+                            }}
+                          >
+                            {s.notes || 'Nessun appunto salvato. Clicca "+ Aggiungi" o "Analizza AI".'}
+                          </div>
+                        )}
 
                         {analysis && (
-                          <div style={{ fontSize: '11px', color: '#cbd5e1', background: 'rgba(15, 23, 42, 0.85)', border: '1px solid #334155', borderRadius: '6px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                          <div style={{ fontSize: '11px', color: '#cbd5e1', background: '#020617', border: '1px solid #334155', borderRadius: '6px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
                               <span style={{ fontWeight: 700, color: analysis.engine_used?.startsWith('ai:') ? '#c084fc' : '#38bdf8' }}>
                                 {analysis.engine_used?.startsWith('ai:') ? `Analisi AI (${analysis.engine_used.replace('ai:', '')})` : 'Analisi Deterministica'}
                               </span>
-                              {currentDraft.trim() !== (analysis.suggested_notes || '').trim() && analysis.suggested_notes && (
+                              {analysis.suggested_notes && currentDraft.trim() !== analysis.suggested_notes.trim() && (
                                 <button
                                   type="button"
-                                  onClick={() => setNotesDrafts((prev) => ({ ...prev, [s.id]: analysis.suggested_notes }))}
+                                  onClick={() => {
+                                    setNotesDrafts((prev) => ({ ...prev, [s.id]: analysis.suggested_notes }));
+                                    setEditingNoteId(s.id);
+                                  }}
                                   style={{ background: '#0284c7', border: 'none', color: 'white', borderRadius: '4px', padding: '2px 7px', fontSize: '10px', fontWeight: 600, cursor: 'pointer' }}
                                 >
-                                  Usa nelle note
+                                  Applica alle note
                                 </button>
                               )}
                             </div>
@@ -943,28 +982,6 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                                 )}
                               </div>
                             )}
-                          </div>
-                        )}
-
-                        {isDirty && (
-                          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                            <button
-                              type="button"
-                              disabled={savingNoteId === s.id}
-                              onClick={() => handleSaveNotes(s)}
-                              style={{
-                                background: '#059669',
-                                border: 'none',
-                                color: 'white',
-                                borderRadius: '6px',
-                                padding: '5px 12px',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                cursor: savingNoteId === s.id ? 'not-allowed' : 'pointer'
-                              }}
-                            >
-                              {savingNoteId === s.id ? 'Salvataggio...' : 'Salva Note'}
-                            </button>
                           </div>
                         )}
                       </div>
