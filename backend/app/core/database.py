@@ -72,6 +72,8 @@ def run_db_migrations(target_engine):
                     conn.execute(text("ALTER TABLE sources ADD COLUMN role VARCHAR(30) NOT NULL DEFAULT 'primary'"))
                 if "excluded_paths" not in cols:
                     conn.execute(text("ALTER TABLE sources ADD COLUMN excluded_paths TEXT"))
+                if "notes" not in cols:
+                    conn.execute(text("ALTER TABLE sources ADD COLUMN notes TEXT"))
                 conn.commit()
         except Exception as e:
             print("Migration warning (sources):", e)

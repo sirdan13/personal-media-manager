@@ -19,7 +19,8 @@ from app.services.source_service import (
     purge_missing_records,
     compare_sources,
     backup_copy_to_source,
-    browse_source_folder
+    browse_source_folder,
+    analyze_source_content
 )
 from app.api.deps import get_current_user
 from app.models.entities import User
@@ -207,6 +208,16 @@ def browse_source(
         offset=offset,
         limit=limit,
     )
+
+
+@router.post("/{source_id}/analyze-content")
+def analyze_source(
+    source_id: str,
+    use_ai: bool = Query(True),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return analyze_source_content(db, current_user.id, source_id, use_ai=use_ai)
 
 
 @router.get("/{source_id}/folders")

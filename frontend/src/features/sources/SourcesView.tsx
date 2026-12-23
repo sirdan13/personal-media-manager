@@ -19,7 +19,9 @@ import {
   Database,
   Clock,
   ShieldCheck,
-  Search
+  Search,
+  Sparkles,
+  FileText
 } from 'lucide-react';
 
 interface SourcesViewProps {
@@ -43,6 +45,47 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
   const [sourceFolders, setSourceFolders] = useState<{ folder: string; file_count: number }[]>([]);
   const [loadingFolders, setLoadingFolders] = useState(false);
   const [editExclusionsText, setEditExclusionsText] = useState('');
+
+  // Notes & AI Disk Content Analyzer state
+  const [notesDrafts, setNotesDrafts] = useState<Record<string, string>>({});
+  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
+  const [analysisBySource, setAnalysisBySource] = useState<Record<string, any>>({});
+
+  const handleSaveNotes = async (source: any) => {
+    const draft = notesDrafts[source.id] ?? source.notes ?? '';
+    setSavingNoteId(source.id);
+    try {
+      const updated = await ApiClient.updateSource(source.id, { notes: draft });
+      setSources((prev) => prev.map((item) => (item.id === source.id ? { ...item, notes: updated.notes } : item)));
+      toast.success(`Note salvate per "${source.name}"!`);
+    } catch (err) {
+      toast.error((err as Error).message || 'Errore salvataggio note');
+    } finally {
+      setSavingNoteId(null);
+    }
+  };
+
+  const handleAnalyzeSourceContent = async (source: any) => {
+    setAnalyzingId(source.id);
+    try {
+      const res = await ApiClient.analyzeSourceContent(source.id, true);
+      setAnalysisBySource((prev) => ({ ...prev, [source.id]: res }));
+      const currentNote = (notesDrafts[source.id] ?? source.notes ?? '').trim();
+      if (!currentNote && res.suggested_notes) {
+        setNotesDrafts((prev) => ({ ...prev, [source.id]: res.suggested_notes }));
+      }
+      toast.success(
+        res.engine_used?.startsWith('ai:')
+          ? `Analisi AI completata per "${source.name}"!`
+          : `Profilo euristico generato per "${source.name}"!`
+      );
+    } catch (err) {
+      toast.error((err as Error).message || 'Errore durante analisi contenuto disco');
+    } finally {
+      setAnalyzingId(null);
+    }
+  };
   const [folderSearchFilter, setFolderSearchFilter] = useState('');
   const [purgeExisting, setPurgeExisting] = useState(true);
   const [savingExclusions, setSavingExclusions] = useState(false);
@@ -811,6 +854,122 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
                       <span>Disco USB non presente in /Volumes. Collega il cavo al Mac per scansionare.</span>
                     </div>
                   )}
+
+                  {/* Descriptive Notes & AI Content Identifier */}
+                  {(() => {
+                    const currentDraft = notesDrafts[s.id] ?? s.notes ?? '';
+                    const isDirty = currentDraft !== (s.notes ?? '');
+                    const analysis = analysisBySource[s.id];
+                    return (
+                      <div style={{
+                        background: 'rgba(2, 6, 23, 0.55)',
+                        border: '1px solid #1e293b',
+                        borderRadius: '8px',
+                        padding: '10px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <FileText size={12} color="#38bdf8" /> Appunti & Descrizione Disco
+                          </span>
+                          <button
+                            type="button"
+                            disabled={analyzingId === s.id}
+                            onClick={() => handleAnalyzeSourceContent(s)}
+                            style={{
+                              background: 'rgba(124, 58, 237, 0.16)',
+                              border: '1px solid rgba(168, 85, 247, 0.4)',
+                              color: '#e9d5ff',
+                              borderRadius: '6px',
+                              padding: '3px 8px',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              cursor: analyzingId === s.id ? 'not-allowed' : 'pointer'
+                            }}
+                          >
+                            <Sparkles size={11} color="#c084fc" />
+                            {analyzingId === s.id ? 'Analisi...' : 'Identifica Contenuto (AI / Euristica)'}
+                          </button>
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          value={currentDraft}
+                          onChange={(e) => setNotesDrafts((prev) => ({ ...prev, [s.id]: e.target.value }))}
+                          placeholder="Scrivi appunti su questo disco (es. Foto iPhone 2015–2024, backup matrimonio...) o clicca Identifica Contenuto..."
+                          style={{
+                            width: '100%',
+                            background: '#0f172a',
+                            border: '1px solid #334155',
+                            borderRadius: '6px',
+                            padding: '6px 8px',
+                            color: '#f8fafc',
+                            fontSize: '12px',
+                            resize: 'vertical',
+                            fontFamily: 'inherit'
+                          }}
+                        />
+
+                        {analysis && (
+                          <div style={{ fontSize: '11px', color: '#cbd5e1', background: 'rgba(15, 23, 42, 0.85)', border: '1px solid #334155', borderRadius: '6px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                              <span style={{ fontWeight: 700, color: analysis.engine_used?.startsWith('ai:') ? '#c084fc' : '#38bdf8' }}>
+                                {analysis.engine_used?.startsWith('ai:') ? `Analisi AI (${analysis.engine_used.replace('ai:', '')})` : 'Analisi Deterministica'}
+                              </span>
+                              {currentDraft.trim() !== (analysis.suggested_notes || '').trim() && analysis.suggested_notes && (
+                                <button
+                                  type="button"
+                                  onClick={() => setNotesDrafts((prev) => ({ ...prev, [s.id]: analysis.suggested_notes }))}
+                                  style={{ background: '#0284c7', border: 'none', color: 'white', borderRadius: '4px', padding: '2px 7px', fontSize: '10px', fontWeight: 600, cursor: 'pointer' }}
+                                >
+                                  Usa nelle note
+                                </button>
+                              )}
+                            </div>
+                            <div style={{ color: '#e2e8f0', lineHeight: 1.4 }}>{analysis.suggested_notes}</div>
+                            {analysis.profile && (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', color: '#94a3b8', fontSize: '10px' }}>
+                                {analysis.profile.date_span && <span>Periodo: <strong style={{ color: '#cbd5e1' }}>{analysis.profile.date_span}</strong></span>}
+                                {analysis.profile.top_cameras?.length > 0 && (
+                                  <span>· Top cam: <strong style={{ color: '#cbd5e1' }}>{analysis.profile.top_cameras[0].camera}</strong></span>
+                                )}
+                                {analysis.profile.top_places?.length > 0 && (
+                                  <span>· Luoghi: <strong style={{ color: '#cbd5e1' }}>{analysis.profile.top_places.slice(0, 3).map((p: any) => p.place).join(', ')}</strong></span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {isDirty && (
+                          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                            <button
+                              type="button"
+                              disabled={savingNoteId === s.id}
+                              onClick={() => handleSaveNotes(s)}
+                              style={{
+                                background: '#059669',
+                                border: 'none',
+                                color: 'white',
+                                borderRadius: '6px',
+                                padding: '5px 12px',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                cursor: savingNoteId === s.id ? 'not-allowed' : 'pointer'
+                              }}
+                            >
+                              {savingNoteId === s.id ? 'Salvataggio...' : 'Salva Note'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

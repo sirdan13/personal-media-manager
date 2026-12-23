@@ -8,6 +8,7 @@ class SourceCreate(BaseModel):
     role: Optional[str] = "primary"
     root_path: Optional[str] = None
     excluded_paths: Optional[str] = None
+    notes: Optional[str] = None
     persistent_identifier: Optional[str] = None
 
 class SourceUpdate(BaseModel):
@@ -16,6 +17,7 @@ class SourceUpdate(BaseModel):
     role: Optional[str] = None
     root_path: Optional[str] = None
     excluded_paths: Optional[str] = None
+    notes: Optional[str] = None
 
 class SourceOut(BaseModel):
     id: str
@@ -26,6 +28,7 @@ class SourceOut(BaseModel):
     role: str = "primary"
     root_path: Optional[str] = None
     excluded_paths: Optional[str] = None
+    notes: Optional[str] = None
     persistent_identifier: Optional[str] = None
     status: str
     created_at: datetime

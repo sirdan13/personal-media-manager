@@ -429,3 +429,61 @@ def test_browse_offline_source_and_split_compare(client, db, auth_headers, tmp_p
     res_stats = client.get("/api/v1/media/dashboard/stats?refresh=true", headers=auth_headers)
     assert res_stats.status_code == 200
     assert res_stats.json()["total_photos"] == 2
+
+
+def test_source_notes_and_content_analyzer(client, db, auth_headers, tmp_path):
+    user = db.query(User).filter(User.email == "test@example.com").first()
+    assert user is not None
+
+    src = Source(user_id=user.id, name="Archive_2024", root_path=str(tmp_path / "arch"), source_type="local_folder", status="offline")
+    db.add(src)
+    db.flush()
+
+    h1 = _sha256_bytes(b"cam-photo-1")
+    m1 = Media(
+        user_id=user.id,
+        canonical_sha256=h1,
+        media_type="image",
+        captured_at=datetime(2023, 7, 15, tzinfo=timezone.utc),
+        place_name="Roma",
+    )
+    db.add(m1)
+    db.flush()
+    db.add(
+        File(
+            media_id=m1.id,
+            source_id=src.id,
+            filename="IMG_1.JPG",
+            relative_path="Vacanze/Roma_2023/IMG_1.JPG",
+            extension="jpg",
+            mime_type="image/jpeg",
+            size_bytes=5_000_000,
+            sha256=h1,
+            metadata_json=json.dumps({"Make": "Apple", "Model": "iPhone 14 Pro"}),
+            availability_status="available",
+        )
+    )
+    db.commit()
+
+    # Save manual notes
+    res_patch = client.patch(
+        f"/api/v1/sources/{src.id}",
+        headers=auth_headers,
+        json={"notes": "Archivio vacanze 2023"},
+    )
+    assert res_patch.status_code == 200, res_patch.text
+    assert res_patch.json()["notes"] == "Archivio vacanze 2023"
+
+    # Analyze content deterministically
+    res_analyze = client.post(
+        f"/api/v1/sources/{src.id}/analyze-content?use_ai=false",
+        headers=auth_headers,
+    )
+    assert res_analyze.status_code == 200, res_analyze.text
+    data = res_analyze.json()
+    assert data["engine_used"] == "heuristic"
+    assert data["profile"]["total_files"] == 1
+    assert data["profile"]["top_cameras"][0]["camera"] == "Apple iPhone 14 Pro"
+    assert data["profile"]["top_folders"][0]["folder"] == "Vacanze/Roma_2023"
+    assert data["profile"]["top_places"][0]["place"] == "Roma"
+    assert "Apple iPhone 14 Pro" in data["suggested_notes"]

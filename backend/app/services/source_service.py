@@ -125,6 +125,8 @@ def update_source(db: Session, user_id: str, source_id: str, source_in: SourceUp
         source.root_path = source_in.root_path
     if source_in.excluded_paths is not None:
         source.excluded_paths = source_in.excluded_paths
+    if source_in.notes is not None:
+        source.notes = source_in.notes
     
     db.commit()
     db.refresh(source)
@@ -1000,4 +1002,202 @@ def browse_source_folder(
         "total_direct_files": total_direct_files,
         "total_subtree_files": total_subtree_files,
         "total_subtree_bytes": total_subtree_bytes,
+    }
+
+
+def analyze_source_content(
+    db: Session,
+    user_id: str,
+    source_id: str,
+    use_ai: bool = True,
+) -> Dict[str, Any]:
+    """
+    Profiles the indexed content of a disk deterministically (folders, camera models,
+    date ranges, places, media types) and optionally enriches the summary using AI.
+    Works for both online and offline sources.
+    """
+    import json as _json
+    from collections import Counter
+
+    source = get_source_by_id(db, user_id, source_id)
+
+    rows = (
+        db.query(
+            File.relative_path,
+            File.extension,
+            File.size_bytes,
+            File.metadata_json,
+            File.captured_at,
+            Media.media_type,
+            Media.captured_at.label("media_captured_at"),
+            Media.place_name,
+        )
+        .join(Media, File.media_id == Media.id)
+        .filter(
+            File.source_id == source_id,
+            File.availability_status.notin_(("missing", "trashed")),
+        )
+        .all()
+    )
+
+    total_files = len(rows)
+    total_bytes = 0
+    photo_count = 0
+    video_count = 0
+    raw_count = 0
+    raw_exts = {"dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2", "raw", "pef"}
+
+    year_counts: Counter = Counter()
+    folder_counts: Counter = Counter()
+    folder_bytes: Counter = Counter()
+    camera_counts: Counter = Counter()
+    place_counts: Counter = Counter()
+
+    for r in rows:
+        sz = int(r.size_bytes or 0)
+        total_bytes += sz
+        ext = (r.extension or "").lower().lstrip(".")
+        if (r.media_type or "") == "video":
+            video_count += 1
+        else:
+            photo_count += 1
+        if ext in raw_exts:
+            raw_count += 1
+
+        dt = r.media_captured_at or r.captured_at
+        if dt is not None:
+            year_counts[dt.year] += 1
+
+        rel = (r.relative_path or "").replace("\\", "/").strip("/")
+        parts = rel.split("/")
+        if len(parts) > 1:
+            # Group at depth 1 or 2 for meaningful folder structure
+            folder_key = "/".join(parts[:2]) if len(parts) > 2 else parts[0]
+            folder_counts[folder_key] += 1
+            folder_bytes[folder_key] += sz
+        else:
+            folder_counts["(Radice)"] += 1
+            folder_bytes["(Radice)"] += sz
+
+        if r.metadata_json:
+            try:
+                meta = _json.loads(r.metadata_json)
+                make = (meta.get("Make") or meta.get("make") or "").strip()
+                model = (meta.get("Model") or meta.get("model") or "").strip()
+                if model:
+                    label = model if (make and make.lower() in model.lower()) else (f"{make} {model}".strip() if make else model)
+                    camera_counts[label] += 1
+                elif make:
+                    camera_counts[make] += 1
+            except Exception:
+                pass
+
+        if r.place_name:
+            place_counts[r.place_name.strip()] += 1
+
+    years_sorted = sorted(year_counts.keys())
+    date_span = (
+        f"{years_sorted[0]}–{years_sorted[-1]}" if len(years_sorted) >= 2
+        else (str(years_sorted[0]) if years_sorted else "N/D")
+    )
+    top_years = [{"year": y, "count": c} for y, c in year_counts.most_common(5)]
+    top_folders = [
+        {"folder": f, "count": c, "bytes": int(folder_bytes[f])}
+        for f, c in folder_counts.most_common(10)
+    ]
+    top_cameras = [{"camera": cam, "count": c} for cam, c in camera_counts.most_common(8)]
+    top_places = [{"place": pl, "count": c} for pl, c in place_counts.most_common(8)]
+
+    def _fmt_gb(b: int) -> str:
+        if b >= 1024 ** 3:
+            return f"{b / (1024 ** 3):.1f} GB"
+        if b >= 1024 ** 2:
+            return f"{b / (1024 ** 2):.1f} MB"
+        return f"{b} B"
+
+    parts_desc = [
+        f"{total_files:,} file ({_fmt_gb(total_bytes)} · {photo_count:,} foto, {video_count:,} video"
+        + (f", {raw_count:,} RAW" if raw_count else "")
+        + ")"
+    ]
+    if date_span != "N/D":
+        yr_top_str = ", ".join(str(y["year"]) for y in top_years[:3])
+        parts_desc.append(f"Periodo: {date_span} (picchi: {yr_top_str})")
+    if top_cameras:
+        cam_str = ", ".join(f"{c['camera']} ({c['count']:,})" for c in top_cameras[:3])
+        parts_desc.append(f"Dispositivi: {cam_str}")
+    if top_folders:
+        fld_str = ", ".join(f"{f['folder']} ({f['count']:,})" for f in top_folders[:4])
+        parts_desc.append(f"Cartelle: {fld_str}")
+    if top_places:
+        pl_str = ", ".join(p["place"] for p in top_places[:4])
+        parts_desc.append(f"Luoghi: {pl_str}")
+
+    deterministic_summary = ". ".join(parts_desc) + "."
+
+    suggested_notes = deterministic_summary
+    engine_used = "heuristic"
+    ai_error = None
+
+    if use_ai and total_files > 0:
+        try:
+            from app.services.ai_provider import run_ai_json, AIProviderError
+            compact_profile = {
+                "source_name": source.name,
+                "total_files": total_files,
+                "total_size": _fmt_gb(total_bytes),
+                "photo_count": photo_count,
+                "video_count": video_count,
+                "raw_count": raw_count,
+                "date_span": date_span,
+                "top_years": top_years,
+                "top_cameras": top_cameras[:6],
+                "top_folders": top_folders[:8],
+                "top_places": top_places[:6],
+            }
+            schema = {
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string"},
+                },
+                "required": ["summary"],
+            }
+            ai_res = run_ai_json(
+                db=db,
+                user_id=user_id,
+                feature="disk_analyzer",
+                system_prompt=(
+                    "Sei un assistente per l'organizzazione di archivi fotografici. "
+                    "Dato il profilo statistico di un disco, scrivi in italiano una descrizione concisa (2-4 frasi) "
+                    "che identifichi chiaramente cosa contiene il disco (dispositivi, periodo, tipologia di cartelle/eventi, luoghi)."
+                ),
+                user_prompt=_json.dumps(compact_profile, ensure_ascii=False),
+                schema=schema,
+                cache_input=_json.dumps(compact_profile, sort_keys=True),
+            )
+            if ai_res and isinstance(ai_res.data, dict) and ai_res.data.get("summary"):
+                suggested_notes = ai_res.data["summary"].strip()
+                engine_used = f"ai:{ai_res.provider}"
+        except Exception as e:
+            ai_error = str(e)
+
+    return {
+        "source_id": source.id,
+        "source_name": source.name,
+        "engine_used": engine_used,
+        "ai_error": ai_error,
+        "suggested_notes": suggested_notes,
+        "deterministic_summary": deterministic_summary,
+        "profile": {
+            "total_files": total_files,
+            "total_bytes": total_bytes,
+            "photo_count": photo_count,
+            "video_count": video_count,
+            "raw_count": raw_count,
+            "date_span": date_span,
+            "top_years": top_years,
+            "top_folders": top_folders,
+            "top_cameras": top_cameras,
+            "top_places": top_places,
+        },
     }

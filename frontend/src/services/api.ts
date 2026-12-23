@@ -99,10 +99,16 @@ export class ApiClient {
     });
   }
 
-  public static async updateSource(sourceId: string, payload: { name?: string; status?: string; root_path?: string; role?: string; excluded_paths?: string }) {
+  public static async updateSource(sourceId: string, payload: { name?: string; status?: string; root_path?: string; role?: string; excluded_paths?: string; notes?: string }) {
     return this.request<any>(`/sources/${sourceId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload)
+    });
+  }
+
+  public static async analyzeSourceContent(sourceId: string, useAi = true) {
+    return this.request<any>(`/sources/${sourceId}/analyze-content?use_ai=${useAi ? 'true' : 'false'}`, {
+      method: 'POST'
     });
   }
 
