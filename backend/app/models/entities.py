@@ -250,6 +250,7 @@ class AISettings(Base):
     api_key = Column(Text, nullable=True)                               # solo gemini; MAI restituita dalle API
     ollama_base_url = Column(String(255), nullable=True, default="http://localhost:11434")
     allow_cloud_images = Column(Integer, nullable=False, default=0)
+    allow_cloud_metadata = Column(Integer, nullable=False, default=1)
     daily_request_cap = Column(Integer, nullable=False, default=100)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 

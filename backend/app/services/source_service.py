@@ -101,8 +101,52 @@ def get_source_by_id(db: Session, user_id: str, source_id: str) -> Source:
         )
     return source
 
+VOLUME_MARKER_FILENAME = ".pmm_volume_id"
+
+
+def read_volume_marker(root_path: str) -> Optional[str]:
+    """Reads the persistent volume UUID marker at {root_path}/.pmm_volume_id, rejecting symlinks."""
+    if not root_path or not os.path.isdir(root_path):
+        return None
+    marker_path = os.path.join(root_path, VOLUME_MARKER_FILENAME)
+    if os.path.islink(marker_path) or not os.path.isfile(marker_path):
+        return None
+    try:
+        with open(marker_path, "r", encoding="utf-8") as f:
+            val = f.read().strip()
+        return val[:255] if val else None
+    except OSError:
+        return None
+
+
+def ensure_volume_marker(root_path: str, preferred_id: Optional[str] = None) -> Optional[str]:
+    """Returns existing volume marker or writes one if root_path is writable (no-op on read-only mounts)."""
+    existing = read_volume_marker(root_path)
+    if existing:
+        return existing
+    if not root_path or not os.path.isdir(root_path):
+        return None
+    marker_path = os.path.join(root_path, VOLUME_MARKER_FILENAME)
+    if os.path.islink(marker_path):
+        return None
+    vol_id = (preferred_id or "").strip() or generate_uuid()
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(marker_path, flags, 0o600)
+        try:
+            os.write(fd, f"{vol_id}\n".encode("utf-8"))
+        finally:
+            os.close(fd)
+        return vol_id
+    except (FileExistsError, OSError):
+        return read_volume_marker(root_path)
+
+
 def create_source(db: Session, user_id: str, source_in: SourceCreate) -> Source:
     safe_root = validate_source_root_path(source_in.root_path) if source_in.root_path else None
+    persistent_id = source_in.persistent_identifier
+    if safe_root and os.path.isdir(safe_root):
+        persistent_id = ensure_volume_marker(safe_root, preferred_id=persistent_id) or persistent_id
     source = Source(
         user_id=user_id,
         name=source_in.name,
@@ -110,7 +154,7 @@ def create_source(db: Session, user_id: str, source_in: SourceCreate) -> Source:
         role=source_in.role or "primary",
         root_path=safe_root,
         excluded_paths=source_in.excluded_paths,
-        persistent_identifier=source_in.persistent_identifier,
+        persistent_identifier=persistent_id,
         status="online"
     )
     db.add(source)
@@ -265,6 +309,17 @@ def quick_verify_sources(db: Session, user_id: str, source_id: Optional[str] = N
 
         if s.status == "offline":
             s.status = "online"
+
+        # Guard against swapped drives mounted at the same path using .pmm_volume_id
+        disk_marker = read_volume_marker(s.root_path)
+        if s.persistent_identifier and disk_marker and disk_marker != s.persistent_identifier:
+            print(
+                f"Warning: volume ID mismatch for source '{s.name}' at {s.root_path} "
+                f"(expected {s.persistent_identifier}, found {disk_marker}); skipping verify."
+            )
+            continue
+        if not s.persistent_identifier and disk_marker:
+            s.persistent_identifier = disk_marker
 
         # Guard against unmounted empty mount-point stubs marking an entire disk as 'missing'
         files = db.query(File).filter(

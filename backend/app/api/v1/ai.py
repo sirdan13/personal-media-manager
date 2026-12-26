@@ -66,6 +66,7 @@ class AISettingsUpdate(BaseModel):
     api_key: Optional[str] = None
     ollama_base_url: Optional[str] = None
     allow_cloud_images: Optional[bool] = None
+    allow_cloud_metadata: Optional[bool] = None
     daily_request_cap: Optional[int] = None
 
 class AITestRequest(BaseModel):
@@ -115,6 +116,7 @@ def get_ai_settings_endpoint(
         "api_key_from_env": has_env_key,
         "ollama_base_url": ai_settings.ollama_base_url,
         "allow_cloud_images": bool(ai_settings.allow_cloud_images),
+        "allow_cloud_metadata": bool(getattr(ai_settings, "allow_cloud_metadata", 1)),
         "daily_request_cap": ai_settings.daily_request_cap,
         "usage_today": usage_today
     }
@@ -146,6 +148,8 @@ def update_ai_settings_endpoint(
         ai_settings.ollama_base_url = validate_ollama_base_url(cleaned_ollama) if cleaned_ollama else None
     if payload.allow_cloud_images is not None:
         ai_settings.allow_cloud_images = 1 if payload.allow_cloud_images else 0
+    if payload.allow_cloud_metadata is not None:
+        ai_settings.allow_cloud_metadata = 1 if payload.allow_cloud_metadata else 0
 
     if payload.api_key is not None:
         if payload.api_key.strip() == "":

@@ -120,6 +120,16 @@ def run_db_migrations(target_engine):
         except Exception as e:
             print("Migration warning (backup_plans):", e)
 
+        # Check ai_settings table
+        try:
+            res = conn.execute(text("PRAGMA table_info(ai_settings)"))
+            cols = [row[1] for row in res.fetchall()]
+            if cols and "allow_cloud_metadata" not in cols:
+                conn.execute(text("ALTER TABLE ai_settings ADD COLUMN allow_cloud_metadata INTEGER NOT NULL DEFAULT 1"))
+                conn.commit()
+        except Exception as e:
+            print("Migration warning (ai_settings):", e)
+
         # Create drifted and hot composite indexes idempotently
         index_statements = [
             "CREATE INDEX IF NOT EXISTS ix_media_dhash ON media (dhash)",
