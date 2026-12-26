@@ -1,0 +1,20 @@
+{
+  "name": "Personal Media Manager",
+  "short_name": "MediaManager",
+  "description": "Catalogazione, deduplicazione e backup privato di foto e video su dischi locali e NAS.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "it",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
