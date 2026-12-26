@@ -1,5 +1,6 @@
 import hashlib
 import os
+import shutil
 from app.services.proactive_monitor_service import run_proactive_check_cycle, clear_proactive_events
 
 
@@ -83,8 +84,8 @@ def test_proactive_usb_mount_unmount_and_local_verify(client, auth_headers, db, 
     assert ev2["source_name"] == "MacBook"
     assert ev2["newly_missing"] == 1
 
-    # 3. Simulate unplugging USB drive (remove directory) -> detects offline
-    usb_dir.rmdir()
+    # 3. Simulate unplugging USB drive (remove directory including .pmm_volume_id) -> detects offline
+    shutil.rmtree(usb_dir)
     cycle3 = run_proactive_check_cycle(db, verify_local_folders=False)
     assert cycle3["unmounted"] == 1
 
