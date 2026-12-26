@@ -10,8 +10,8 @@ from app.core.database import SessionLocal
 from app.models.entities import Source, generate_uuid
 from app.services.source_service import quick_verify_sources
 
-_POLL_INTERVAL_SECONDS = 15
-_LOCAL_VERIFY_EVERY_N_CYCLES = 4  # ~60s for always-online local folders
+_POLL_INTERVAL_SECONDS = 30
+_LOCAL_VERIFY_EVERY_N_CYCLES = 30  # ~15 min for always-online local folders (avoid constant full-disk stat sweeps)
 
 _LOCK = threading.Lock()
 _STOP_EVENT = threading.Event()

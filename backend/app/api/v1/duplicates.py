@@ -185,12 +185,15 @@ def trash_duplicates_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return trash_duplicate_files(
+    from app.services.media_service import invalidate_dashboard_cache
+    res = trash_duplicate_files(
         db,
         current_user.id,
         payload.file_ids,
         payload.keep_file_ids
     )
+    invalidate_dashboard_cache(current_user.id)
+    return res
 
 @router.post("/trash-similar")
 def trash_similar_endpoint(
@@ -198,13 +201,16 @@ def trash_similar_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return trash_similar_media(
+    from app.services.media_service import invalidate_dashboard_cache
+    res = trash_similar_media(
         db=db,
         user_id=current_user.id,
         keep_media_id=payload.keep_media_id,
         trash_media_ids=payload.trash_media_ids,
         max_distance=payload.max_distance
     )
+    invalidate_dashboard_cache(current_user.id)
+    return res
 
 
 @router.get("/trash")
@@ -221,7 +227,10 @@ def restore_duplicates_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return restore_trashed_files(db, current_user.id, payload.file_ids)
+    from app.services.media_service import invalidate_dashboard_cache
+    res = restore_trashed_files(db, current_user.id, payload.file_ids)
+    invalidate_dashboard_cache(current_user.id)
+    return res
 
 @router.post("/trash/empty")
 def empty_trash_endpoint(
@@ -229,12 +238,15 @@ def empty_trash_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return empty_trash(
+    from app.services.media_service import invalidate_dashboard_cache
+    res = empty_trash(
         db,
         current_user.id,
         source_id=payload.source_id if payload else None,
         file_ids=payload.file_ids if payload else None
     )
+    invalidate_dashboard_cache(current_user.id)
+    return res
 
 @router.post("/trash/reveal")
 def reveal_trash_folder_endpoint(

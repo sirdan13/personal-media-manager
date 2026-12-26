@@ -338,7 +338,8 @@ def save_thumbnail(
 
         # Decode, transpose orientation, convert to RGB, resize, and encode in true WebP
         with Image.open(io.BytesIO(raw_bytes)) as img:
-            if (img.format or "").upper() not in _ALLOWED_THUMB_FORMATS:
+            img_format = (img.format or "").upper()
+            if img_format not in _ALLOWED_THUMB_FORMATS:
                 print(f"Warning: unsupported thumbnail format '{img.format}', skipping")
                 return
             img = ImageOps.exif_transpose(img)
@@ -348,12 +349,21 @@ def save_thumbnail(
             from app.services.dhash_service import compute_dhash
             dhash_str = compute_dhash(img)
 
-            img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
-            real_w, real_h = img.size
+            # Avoid double WebP encode when local scanner already produced a compliant WebP thumbnail
+            if (
+                raw_bytes_override is not None
+                and img_format == "WEBP"
+                and max(img.size) <= max_edge
+            ):
+                real_w, real_h = img.size
+                webp_bytes = raw_bytes
+            else:
+                img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+                real_w, real_h = img.size
 
-            buf = io.BytesIO()
-            img.save(buf, format="WEBP", quality=quality, method=4)
-            webp_bytes = buf.getvalue()
+                buf = io.BytesIO()
+                img.save(buf, format="WEBP", quality=quality, method=4)
+                webp_bytes = buf.getvalue()
 
         # Update media dhash
         media = media_obj or db.query(Media).filter(Media.id == media_id).first()

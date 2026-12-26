@@ -39,17 +39,15 @@ def detect_events(
         ).all() if r[0]
     ]
 
-    # 2. Query media with captured_at not null, having at least one active file
-    active_media_ids = [
-        r[0] for r in db.query(File.media_id).filter(
-            File.availability_status.notin_(("missing", "trashed"))
-        ).distinct().all()
-    ]
+    # 2. Query media with captured_at not null, having at least one active file (SQL subquery avoids 32,766 IN limit)
+    active_media_subq = db.query(File.media_id).filter(
+        File.availability_status.notin_(("missing", "trashed"))
+    ).distinct()
 
     query = db.query(Media).filter(
         Media.user_id == user_id,
         Media.captured_at.isnot(None),
-        Media.id.in_(active_media_ids)
+        Media.id.in_(active_media_subq)
     )
     if secondary_video_ids:
         query = query.filter(Media.id.notin_(secondary_video_ids))
@@ -82,12 +80,13 @@ def detect_events(
     if not clusters:
         return []
 
-    # Gather thumbnails for covers
+    # Gather thumbnails for covers (chunked for SQLite bind safety)
+    from app.core.path_security import chunked
     all_cluster_media_ids = [m.id for c in clusters for m in c]
-    thumbs = db.query(Thumbnail.media_id).filter(
-        Thumbnail.media_id.in_(all_cluster_media_ids)
-    ).all()
-    thumb_media_set = {t[0] for t in thumbs}
+    thumb_media_set = set()
+    for id_chunk in chunked(all_cluster_media_ids, 900):
+        for (mid,) in db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(id_chunk)).all():
+            thumb_media_set.add(mid)
 
     # Fetch relative paths for top folders
     files = db.query(File.media_id, File.relative_path).filter(

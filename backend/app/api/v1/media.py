@@ -1,6 +1,8 @@
 import os
 import platform
 import subprocess
+import threading
+import hashlib
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, HTTPException, Request, status, Response
 from fastapi.responses import FileResponse
@@ -11,6 +13,7 @@ from app.services.media_service import (
     list_user_media,
     get_media_detail,
     get_dashboard_stats,
+    invalidate_dashboard_cache,
     get_timeline_buckets,
     get_map_media,
     toggle_media_favorite,
@@ -23,6 +26,55 @@ from app.core.config import settings
 from app.services.source_service import resolve_safe_source_file
 
 router = APIRouter(prefix="/media", tags=["Libreria Media"])
+
+_PREVIEW_CACHE_MAX_BYTES = 250 * 1024 * 1024  # 250 MB bounded LRU disk cache
+_MEDIA_LOCKS: dict = {}
+_MEDIA_LOCKS_GUARD = threading.Lock()
+
+
+def _get_preview_cache_dir() -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(settings.THUMBNAILS_DIR)), "preview_cache")
+
+
+def _get_media_lock(key: str) -> threading.Lock:
+    with _MEDIA_LOCKS_GUARD:
+        if len(_MEDIA_LOCKS) > 4096:
+            _MEDIA_LOCKS.clear()
+        lock = _MEDIA_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _MEDIA_LOCKS[key] = lock
+        return lock
+
+
+def _prune_preview_cache() -> None:
+    cache_dir = _get_preview_cache_dir()
+    try:
+        if not os.path.isdir(cache_dir):
+            return
+        entries = []
+        total = 0
+        for name in os.listdir(cache_dir):
+            path = os.path.join(cache_dir, name)
+            try:
+                st = os.stat(path)
+                entries.append((st.st_mtime, st.st_size, path))
+                total += st.st_size
+            except OSError:
+                continue
+        if total <= _PREVIEW_CACHE_MAX_BYTES:
+            return
+        entries.sort(key=lambda x: x[0])  # oldest first
+        for _, size, path in entries:
+            try:
+                os.remove(path)
+                total -= size
+            except OSError:
+                pass
+            if total <= int(_PREVIEW_CACHE_MAX_BYTES * 0.8):
+                break
+    except Exception:
+        pass
 
 @router.get("", response_model=List[MediaOut])
 def get_media_list(
@@ -110,6 +162,7 @@ def toggle_favorite(
     db: Session = Depends(get_db)
 ):
     is_fav = toggle_media_favorite(db, current_user.id, media_id)
+    invalidate_dashboard_cache(current_user.id)
     return {"id": media_id, "is_favorite": is_fav}
 
 @router.post("/batch/favorite")
@@ -121,6 +174,7 @@ def batch_favorite(
     media_ids = payload.get("media_ids", [])
     is_fav = bool(payload.get("is_favorite", True))
     updated_count = batch_set_favorite(db, current_user.id, media_ids, is_fav)
+    invalidate_dashboard_cache(current_user.id)
     return {"updated_count": updated_count, "is_favorite": is_fav}
 
 @router.post("/batch/trash")
@@ -132,7 +186,9 @@ def batch_trash_media(
     from app.services.trash_service import trash_media_items
     media_ids = payload.get("media_ids", [])
     source_id = payload.get("source_id")
-    return trash_media_items(db, current_user.id, media_ids, source_id=source_id)
+    res = trash_media_items(db, current_user.id, media_ids, source_id=source_id)
+    invalidate_dashboard_cache(current_user.id)
+    return res
 
 @router.get("/dashboard/stats")
 def get_stats(
@@ -167,6 +223,7 @@ def get_media(
 @router.get("/{media_id}/thumbnail")
 def get_thumbnail(
     media_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user_from_header_or_query),
     db: Session = Depends(get_db)
 ):
@@ -183,37 +240,49 @@ def get_thumbnail(
     if not full_path:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File miniatura non presente su disco")
 
-    # Seamless upgrade for low-res legacy thumbnails (e.g. <= 200px) when a source disk is online
+    etag = f'"{hashlib.md5(f"{thumb.storage_path}:{thumb.size_bytes}:{thumb.width}:{thumb.height}".encode()).hexdigest()}"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(
+            status_code=status.HTTP_304_NOT_MODIFIED,
+            headers={"ETag": etag, "Cache-Control": "private, max-age=86400"},
+        )
+
+    # Seamless upgrade for low-res legacy thumbnails (<= 200px) with per-media lock to avoid stampedes
     if thumb.width <= 200 or thumb.height <= 200:
-        try:
-            files = db.query(File, Source).join(Source, File.source_id == Source.id)\
-                      .filter(File.media_id == media_id, Source.user_id == current_user.id).all()
-            for f, s in files:
-                if s.root_path:
-                    safe_path = resolve_safe_source_file(s.root_path, f.relative_path)
-                    if safe_path:
-                        from app.services.media_preview_service import generate_image_preview_bytes
-                        new_bytes, new_w, new_h, _, _ = generate_image_preview_bytes(
-                            safe_path, max_edge=512, quality=75, fmt="WEBP"
-                        )
-                        if new_bytes and new_w and new_h and (new_w > thumb.width or new_h > thumb.height):
-                            os.makedirs(os.path.dirname(full_path), exist_ok=True)
-                            with open(full_path, "wb") as f_out:
-                                f_out.write(new_bytes)
-                            thumb.width = new_w
-                            thumb.height = new_h
-                            thumb.size_bytes = len(new_bytes)
-                            thumb.format = "webp"
-                            db.commit()
-                            break
-        except Exception:
-            db.rollback()
+        lock = _get_media_lock(f"thumb:{media_id}")
+        if lock.acquire(blocking=False):
+            try:
+                files = db.query(File, Source).join(Source, File.source_id == Source.id)\
+                          .filter(File.media_id == media_id, Source.user_id == current_user.id).all()
+                for f, s in files:
+                    if s.root_path:
+                        safe_path = resolve_safe_source_file(s.root_path, f.relative_path)
+                        if safe_path:
+                            from app.services.media_preview_service import generate_image_preview_bytes
+                            new_bytes, new_w, new_h, _, _ = generate_image_preview_bytes(
+                                safe_path, max_edge=512, quality=75, fmt="WEBP"
+                            )
+                            if new_bytes and new_w and new_h and (new_w > thumb.width or new_h > thumb.height):
+                                os.makedirs(os.path.dirname(full_path), exist_ok=True)
+                                with open(full_path, "wb") as f_out:
+                                    f_out.write(new_bytes)
+                                thumb.width = new_w
+                                thumb.height = new_h
+                                thumb.size_bytes = len(new_bytes)
+                                thumb.format = "webp"
+                                db.commit()
+                                etag = f'"{hashlib.md5(f"{thumb.storage_path}:{thumb.size_bytes}:{thumb.width}:{thumb.height}".encode()).hexdigest()}"'
+                                break
+            except Exception:
+                db.rollback()
+            finally:
+                lock.release()
 
     return FileResponse(
         path=full_path,
         media_type=f"image/{thumb.format}",
         filename=f"{thumb.media_id[:12]}.{thumb.format}",
-        headers={"Cache-Control": "private, max-age=60, must-revalidate"}
+        headers={"ETag": etag, "Cache-Control": "private, max-age=86400"},
     )
 
 @router.get("/{media_id}/stream")
@@ -251,6 +320,7 @@ def stream_media(
 @router.get("/{media_id}/preview")
 def get_media_preview(
     media_id: str,
+    request: Request,
     max_edge: int = Query(1920, ge=400, le=3840),
     current_user: User = Depends(get_current_user_from_header_or_query),
     db: Session = Depends(get_db)
@@ -259,34 +329,73 @@ def get_media_preview(
     if not media:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media non trovato")
 
+    # Bounded LRU disk cache keyed by content hash + requested edge size
+    cache_key = hashlib.sha256(f"{media.canonical_sha256 or media.id}:{max_edge}".encode()).hexdigest()
+    etag = f'"{cache_key[:24]}"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(
+            status_code=status.HTTP_304_NOT_MODIFIED,
+            headers={"ETag": etag, "Cache-Control": "private, max-age=86400"},
+        )
+
+    cache_dir = _get_preview_cache_dir()
+    cache_path = os.path.join(cache_dir, f"{cache_key}.jpg")
+    if os.path.isfile(cache_path):
+        try:
+            os.utime(cache_path, None)
+        except OSError:
+            pass
+        return FileResponse(
+            path=cache_path,
+            media_type="image/jpeg",
+            headers={"ETag": etag, "Cache-Control": "private, max-age=86400"},
+        )
+
     files = db.query(File, Source).join(Source, File.source_id == Source.id)\
               .filter(File.media_id == media_id, Source.user_id == current_user.id).all()
     if not files:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File non trovato")
 
-    for f, s in files:
-        if s.root_path:
-            safe_path = resolve_safe_source_file(s.root_path, f.relative_path)
-            if safe_path:
-                from app.services.media_preview_service import generate_image_preview_bytes
-                preview_bytes, w, h, _, _ = generate_image_preview_bytes(
-                    safe_path, max_edge=max_edge, quality=88, fmt="JPEG"
-                )
-                if preview_bytes:
-                    return Response(
-                        content=preview_bytes,
-                        media_type="image/jpeg",
-                        headers={"Cache-Control": "private, max-age=3600"}
+    lock = _get_media_lock(f"preview:{cache_key}")
+    with lock:
+        if os.path.isfile(cache_path):
+            return FileResponse(
+                path=cache_path,
+                media_type="image/jpeg",
+                headers={"ETag": etag, "Cache-Control": "private, max-age=86400"},
+            )
+        for f, s in files:
+            if s.root_path:
+                safe_path = resolve_safe_source_file(s.root_path, f.relative_path)
+                if safe_path:
+                    from app.services.media_preview_service import generate_image_preview_bytes
+                    preview_bytes, w, h, _, _ = generate_image_preview_bytes(
+                        safe_path, max_edge=max_edge, quality=88, fmt="JPEG"
                     )
-                # Fallback: if web native image <= 8MB
-                ext = (f.extension or "").lower()
-                if ext in {"jpg", "jpeg", "png", "webp", "gif"} and f.size_bytes <= 8 * 1024 * 1024:
-                    return FileResponse(
-                        path=safe_path,
-                        media_type=f.mime_type or "image/jpeg",
-                        filename=f.filename,
-                        headers={"Cache-Control": "private, max-age=3600"}
-                    )
+                    if preview_bytes:
+                        try:
+                            os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+                            tmp_path = f"{cache_path}.{os.getpid()}.tmp"
+                            with open(tmp_path, "wb") as f_out:
+                                f_out.write(preview_bytes)
+                            os.replace(tmp_path, cache_path)
+                            _prune_preview_cache()
+                        except OSError:
+                            pass
+                        return Response(
+                            content=preview_bytes,
+                            media_type="image/jpeg",
+                            headers={"ETag": etag, "Cache-Control": "private, max-age=86400"},
+                        )
+                    # Fallback: if web native image <= 8MB
+                    ext = (f.extension or "").lower()
+                    if ext in {"jpg", "jpeg", "png", "webp", "gif"} and f.size_bytes <= 8 * 1024 * 1024:
+                        return FileResponse(
+                            path=safe_path,
+                            media_type=f.mime_type or "image/jpeg",
+                            filename=f.filename,
+                            headers={"ETag": etag, "Cache-Control": "private, max-age=3600"},
+                        )
 
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,

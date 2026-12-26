@@ -63,6 +63,8 @@ def finish_scan(
         payload.failed_files,
         payload.error_message
     )
+    from app.services.media_service import invalidate_dashboard_cache
+    invalidate_dashboard_cache(current_user.id)
     return ScanJobOut.model_validate(job)
 
 @router.get("/{scan_id}", response_model=ScanJobOut)

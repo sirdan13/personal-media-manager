@@ -333,7 +333,8 @@ def test_media_detail_exposes_metadata_json_and_preview_endpoint(client, auth_he
     res_preview = client.get(f"/api/v1/media/{media_id}/preview?max_edge=400", headers=auth_headers)
     assert res_preview.status_code == 200
     assert res_preview.headers["content-type"] == "image/jpeg"
-    assert "max-age=3600" in res_preview.headers["cache-control"]
+    assert "max-age=86400" in res_preview.headers["cache-control"]
+    assert "etag" in res_preview.headers
 
 def test_album_cover_and_rename(client, auth_headers, db):
     user = db.query(User).filter(User.email == "test@example.com").first()

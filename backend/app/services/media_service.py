@@ -95,7 +95,8 @@ def list_user_media(
             func.count(func.distinct(File.id)).label("c_files"),
             func.count(func.distinct(File.source_id)).label("c_sources")
         )
-        .filter(File.availability_status.notin_(INACTIVE_FILE_STATUSES))
+        .join(Media, File.media_id == Media.id)
+        .filter(Media.user_id == user_id, File.availability_status.notin_(INACTIVE_FILE_STATUSES))
         .group_by(File.media_id)
         .subquery()
     )
@@ -740,6 +741,7 @@ def list_duplicate_groups(
     return results
 
 def get_duplicates_summary(db: Session, user_id: str) -> Dict[str, Any]:
+    from sqlalchemy import case
     subq = db.query(
         Media.id.label("media_id"),
         Media.is_favorite.label("is_favorite"),
@@ -750,65 +752,36 @@ def get_duplicates_summary(db: Session, user_id: str) -> Dict[str, Any]:
      .filter(Media.user_id == user_id, File.availability_status.notin_(INACTIVE_FILE_STATUSES))\
      .group_by(Media.id, Media.is_favorite).subquery()
 
-    rows = db.query(
-        subq.c.copies,
-        subq.c.sources,
-        subq.c.max_size,
-        subq.c.is_favorite
-    ).all()
+    agg = db.query(
+        func.count(subq.c.media_id).label("total_active"),
+        func.coalesce(func.sum(case((subq.c.copies > 1, 1), else_=0)), 0).label("total_groups"),
+        func.coalesce(func.sum(case((subq.c.copies > 1, subq.c.copies - 1), else_=0)), 0).label("total_redundant_copies"),
+        func.coalesce(func.sum(case((subq.c.copies > 1, subq.c.max_size * (subq.c.copies - 1)), else_=0)), 0).label("total_recoverable_bytes"),
+        func.coalesce(func.sum(case((subq.c.copies > subq.c.sources, 1), else_=0)), 0).label("intra_source_groups"),
+        func.coalesce(func.sum(case((subq.c.copies > subq.c.sources, subq.c.max_size * (subq.c.copies - subq.c.sources)), else_=0)), 0).label("intra_wasted_bytes"),
+        func.coalesce(func.sum(case((subq.c.sources >= 2, 1), else_=0)), 0).label("protected_count"),
+        func.coalesce(func.sum(case((subq.c.sources >= 2, subq.c.max_size * (subq.c.sources - 1)), else_=0)), 0).label("multi_backup_bytes"),
+        func.coalesce(func.sum(case(((subq.c.sources >= 2) & (subq.c.copies == subq.c.sources), 1), else_=0)), 0).label("healthy_multi_source_groups"),
+        func.coalesce(func.sum(case(((subq.c.sources < 2) & (subq.c.copies <= 1), 1), else_=0)), 0).label("unprotected_count"),
+        func.coalesce(func.sum(case(((subq.c.sources < 2) & (subq.c.copies <= 1) & (subq.c.is_favorite == 1), 1), else_=0)), 0).label("unprotected_fav_count"),
+    ).one()
 
-    total_active = len(rows)
-    total_groups = 0
-    intra_source_groups = 0
-    healthy_multi_source_groups = 0
-    unprotected_count = 0
-    unprotected_fav_count = 0
-    protected_count = 0
-    intra_wasted_bytes = 0
-    multi_backup_bytes = 0
-    total_redundant_copies = 0
-    total_recoverable_bytes = 0
-
-    for copies, sources, max_size, is_fav in rows:
-        copies = int(copies or 0)
-        sources = int(sources or 0)
-        max_size = int(max_size or 0)
-        is_fav = bool(is_fav)
-
-        if copies > 1:
-            total_groups += 1
-            total_redundant_copies += (copies - 1)
-            total_recoverable_bytes += max_size * (copies - 1)
-
-        if copies > sources:
-            intra_source_groups += 1
-            intra_wasted_bytes += max_size * (copies - sources)
-
-        if sources >= 2:
-            protected_count += 1
-            multi_backup_bytes += max_size * (sources - 1)
-            if copies == sources:
-                healthy_multi_source_groups += 1
-        else:
-            if copies <= 1:
-                unprotected_count += 1
-                if is_fav:
-                    unprotected_fav_count += 1
-
+    total_active = int(agg.total_active or 0)
+    protected_count = int(agg.protected_count or 0)
     coverage_pct = round((protected_count / total_active * 100), 1) if total_active > 0 else 0.0
 
     return {
-        "total_groups": total_groups,
-        "intra_source_groups": intra_source_groups,
-        "healthy_multi_source_groups": healthy_multi_source_groups,
-        "unprotected_media_count": unprotected_count,
-        "unprotected_favorites_count": unprotected_fav_count,
+        "total_groups": int(agg.total_groups or 0),
+        "intra_source_groups": int(agg.intra_source_groups or 0),
+        "healthy_multi_source_groups": int(agg.healthy_multi_source_groups or 0),
+        "unprotected_media_count": int(agg.unprotected_count or 0),
+        "unprotected_favorites_count": int(agg.unprotected_fav_count or 0),
         "protected_media_count": protected_count,
         "protection_coverage_pct": coverage_pct,
-        "intra_source_wasted_bytes": intra_wasted_bytes,
-        "multi_source_backup_bytes": multi_backup_bytes,
-        "total_redundant_copies": total_redundant_copies,
-        "total_recoverable_bytes": total_recoverable_bytes
+        "intra_source_wasted_bytes": int(agg.intra_wasted_bytes or 0),
+        "multi_source_backup_bytes": int(agg.multi_backup_bytes or 0),
+        "total_redundant_copies": int(agg.total_redundant_copies or 0),
+        "total_recoverable_bytes": int(agg.total_recoverable_bytes or 0),
     }
 
 def compute_backup_gap(
@@ -856,10 +829,13 @@ def compute_backup_gap(
                     ).distinct().all()
     backed_up_media_ids = {r[0] for r in backup_rows}
 
-    # Thumbnail presence lookup for primary media
+    # Thumbnail presence lookup for primary media (chunked to stay below SQLite bind limit)
+    from app.core.path_security import chunked
     primary_ids = list(primary_media_map.keys())
-    thumb_rows = db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(primary_ids)).all()
-    thumb_set = {t[0] for t in thumb_rows}
+    thumb_set = set()
+    for id_chunk in chunked(primary_ids, 900):
+        for (mid,) in db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(id_chunk)).all():
+            thumb_set.add(mid)
 
     # 4. Construct missing items list
     missing_items = []

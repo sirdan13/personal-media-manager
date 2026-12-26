@@ -145,6 +145,8 @@ def delete_source(db: Session, user_id: str, source_id: str) -> None:
     # Delete the source (cascades to scan_jobs and files)
     db.delete(source)
     db.commit()
+    from app.services.media_service import invalidate_dashboard_cache
+    invalidate_dashboard_cache(user_id)
 
     # Clean up orphan media entities that have no remaining physical files anywhere
     if affected_media_ids:
@@ -264,11 +266,18 @@ def quick_verify_sources(db: Session, user_id: str, source_id: Optional[str] = N
         if s.status == "offline":
             s.status = "online"
 
-        checked_sources += 1
+        # Guard against unmounted empty mount-point stubs marking an entire disk as 'missing'
         files = db.query(File).filter(
             File.source_id == s.id,
             File.availability_status != "trashed"
         ).all()
+        try:
+            if len(files) >= 5 and len(os.listdir(s.root_path)) == 0:
+                continue
+        except OSError:
+            continue
+
+        checked_sources += 1
 
         for f in files:
             checked_files += 1
@@ -283,6 +292,9 @@ def quick_verify_sources(db: Session, user_id: str, source_id: Optional[str] = N
                     restored_available += 1
 
     db.commit()
+    if newly_missing > 0 or restored_available > 0:
+        from app.services.media_service import invalidate_dashboard_cache
+        invalidate_dashboard_cache(user_id)
 
     total_missing_files = (
         db.query(func.count(File.id))

@@ -46,8 +46,10 @@ def extract_largest_embedded_jpeg(filepath: str, max_read_bytes: int = 12 * 1024
     largest_jpeg = None
     max_len = 0
     start = 0
+    attempts = 0
+    max_attempts = 24
 
-    while True:
+    while attempts < max_attempts:
         soi = data.find(b"\xff\xd8\xff", start)
         if soi == -1:
             break
@@ -56,6 +58,7 @@ def extract_largest_embedded_jpeg(filepath: str, max_read_bytes: int = 12 * 1024
             break
         length = (eoi + 2) - soi
         if length > 8192 and length > max_len:
+            attempts += 1
             candidate = data[soi:eoi + 2]
             try:
                 with Image.open(io.BytesIO(candidate)) as img:
@@ -220,7 +223,7 @@ def generate_image_preview_bytes(
             with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp_f:
                 tmp_jpg = tmp_f.name
             try:
-                cmd = ["sips", "-s", "format", "jpeg", "-Z", str(max_edge), filepath, "--out", tmp_jpg]
+                cmd = ["sips", "-s", "format", "jpeg", "-Z", str(max_edge), os.path.abspath(filepath), "--out", tmp_jpg]
                 res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
                 if res.returncode == 0 and os.path.isfile(tmp_jpg) and os.path.getsize(tmp_jpg) > 0:
                     sips_img = Image.open(tmp_jpg)
@@ -308,7 +311,7 @@ def generate_video_thumbnail_bytes(
                             try:
                                 probe_cmd = [
                                     "ffprobe", "-v", "error", "-show_entries", "format=duration",
-                                    "-of", "default=noprint_wrappers=1:nokey=1", filepath
+                                    "-of", "default=noprint_wrappers=1:nokey=1", os.path.abspath(filepath)
                                 ]
                                 probe_res = subprocess.run(probe_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
                                 if probe_res.returncode == 0:
@@ -325,7 +328,7 @@ def generate_video_thumbnail_bytes(
         with tempfile.TemporaryDirectory() as tmpdir:
             try:
                 subprocess.run(
-                    ["qlmanage", "-t", "-s", str(max(max_edge, 512)), "-o", tmpdir, filepath],
+                    ["qlmanage", "-t", "-s", str(max(max_edge, 512)), "-o", tmpdir, os.path.abspath(filepath)],
                     capture_output=True,
                     timeout=15
                 )

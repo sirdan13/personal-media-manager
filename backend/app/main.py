@@ -59,6 +59,12 @@ async def lifespan(app: FastAPI):
             stop_proactive_monitor()
         except Exception:
             pass
+        if settings.DATABASE_URL.startswith("sqlite") and ":memory:" not in settings.DATABASE_URL:
+            try:
+                with engine.connect() as _ckpt_conn:
+                    _ckpt_conn.exec_driver_sql("PRAGMA wal_checkpoint(PASSIVE)")
+            except Exception:
+                pass
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

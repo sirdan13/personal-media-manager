@@ -2,32 +2,48 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from app.core.config import settings
 
-connect_args = {}
-if settings.DATABASE_URL.startswith("sqlite"):
-    connect_args = {"check_same_thread": False}
+_is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+connect_args = {"check_same_thread": False} if _is_sqlite else {}
+engine_kwargs = {"connect_args": connect_args}
+if _is_sqlite:
+    # Avoid SELECT 1 overhead on every checkout and enlarge pool for parallel thumbnail requests
+    engine_kwargs["pool_pre_ping"] = False
+    if ":memory:" not in settings.DATABASE_URL:
+        engine_kwargs["pool_size"] = 20
+        engine_kwargs["max_overflow"] = 20
+else:
+    engine_kwargs["pool_pre_ping"] = True
 
-engine = create_engine(
-    settings.DATABASE_URL,
-    connect_args=connect_args,
-    pool_pre_ping=True
-)
+engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
 
-# Enable SQLite WAL mode, foreign keys, and optimize busy timeout
-if settings.DATABASE_URL.startswith("sqlite"):
+# Enable SQLite performance PRAGMAs (64MB cache, 256MB mmap, in-memory temp B-trees, 64MB WAL limit)
+if _is_sqlite:
     @event.listens_for(engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA cache_size=-65536")
+        cursor.execute("PRAGMA temp_store=MEMORY")
+        cursor.execute("PRAGMA mmap_size=268435456")
+        cursor.execute("PRAGMA journal_size_limit=67108864")
         cursor.close()
+
+    # Set WAL mode once on engine creation instead of every checkout
+    if ":memory:" not in settings.DATABASE_URL:
+        try:
+            with engine.connect() as _wal_conn:
+                _wal_conn.exec_driver_sql("PRAGMA journal_mode=WAL")
+                _wal_conn.commit()
+        except Exception as e:
+            print("WAL setup warning:", e)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 def run_db_migrations(target_engine):
-    """Safely add new columns to existing SQLite tables if not present."""
+    """Safely add new columns and missing performance indexes to existing SQLite tables."""
     from sqlalchemy import text
     with target_engine.connect() as conn:
         # Check users table
@@ -103,6 +119,25 @@ def run_db_migrations(target_engine):
                 conn.commit()
         except Exception as e:
             print("Migration warning (backup_plans):", e)
+
+        # Create drifted and hot composite indexes idempotently
+        index_statements = [
+            "CREATE INDEX IF NOT EXISTS ix_media_dhash ON media (dhash)",
+            "CREATE INDEX IF NOT EXISTS ix_media_place_name ON media (place_name)",
+            "CREATE INDEX IF NOT EXISTS ix_media_is_favorite ON media (is_favorite)",
+            "CREATE INDEX IF NOT EXISTS ix_media_user_type ON media (user_id, media_type)",
+            "CREATE INDEX IF NOT EXISTS ix_media_coords ON media (latitude, longitude)",
+            "CREATE INDEX IF NOT EXISTS ix_files_availability_status ON files (availability_status)",
+            "CREATE INDEX IF NOT EXISTS ix_files_source_status ON files (source_id, availability_status)",
+            "CREATE INDEX IF NOT EXISTS ix_files_media_status ON files (media_id, availability_status)",
+            "CREATE INDEX IF NOT EXISTS ix_files_trashed_at ON files (trashed_at)",
+        ]
+        for stmt in index_statements:
+            try:
+                conn.execute(text(stmt))
+            except Exception as e:
+                print(f"Migration warning ({stmt}):", e)
+        conn.commit()
 
 def get_db():
     db: Session = SessionLocal()

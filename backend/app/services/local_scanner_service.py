@@ -1,7 +1,7 @@
 import os
 import mimetypes
 import threading
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from typing import Dict, List, Optional, Set, Tuple
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
@@ -304,13 +304,17 @@ def _run_server_scan_worker(
 
         if to_process and not cancel_event.is_set():
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                # Submit in windows to avoid huge memory queue on 100k+ files
-                window_size = 200
-                for start_idx in range(0, len(to_process), window_size):
-                    if cancel_event.is_set():
+                # Sliding window avoids head-of-line blocking when a single huge video takes longer
+                max_in_flight = max_workers * 8
+                item_iter = iter(to_process)
+                in_flight = set()
+
+                for _ in range(max_in_flight):
+                    nxt = next(item_iter, None)
+                    if nxt is None or cancel_event.is_set():
                         break
-                    chunk = to_process[start_idx : start_idx + window_size]
-                    futures = [
+                    full_path, rel_path, size_bytes, mtime, fp = nxt
+                    in_flight.add(
                         executor.submit(
                             _prepare_scan_item,
                             full_path,
@@ -322,37 +326,37 @@ def _run_server_scan_worker(
                             thumb_lock,
                             cancel_event,
                         )
-                        for full_path, rel_path, size_bytes, mtime, fp in chunk
-                    ]
-                    for fut in as_completed(futures):
+                    )
+
+                while in_flight and not cancel_event.is_set():
+                    done, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                    for fut in done:
                         if cancel_event.is_set():
                             break
                         try:
                             item, t_bytes, failed = fut.result()
                             if failed:
                                 failed_total += 1
-                                continue
-                            if item is None:
-                                continue
-                            batch_items.append(item)
-                            if t_bytes is not None:
-                                raw_thumbs[item.relative_path] = t_bytes
+                            elif item is not None:
+                                batch_items.append(item)
+                                if t_bytes is not None:
+                                    raw_thumbs[item.relative_path] = t_bytes
 
-                            if len(batch_items) >= BATCH_SIZE:
-                                req = ScanBatchRequest(items=batch_items, checkpoint_path=item.relative_path)
-                                res = process_scan_batch(
-                                    db, user_id, scan_id, req,
-                                    run_live_photo_link=False,
-                                    raw_thumbnails=raw_thumbs,
-                                )
-                                processed_total += res.processed
-                                failed_total += res.failed
-                                with thumb_lock:
-                                    for bi in batch_items:
-                                        if bi.relative_path in raw_thumbs:
-                                            known_thumb_hashes.add(bi.sha256)
-                                batch_items = []
-                                raw_thumbs = {}
+                                if len(batch_items) >= BATCH_SIZE:
+                                    req = ScanBatchRequest(items=batch_items, checkpoint_path=item.relative_path)
+                                    res = process_scan_batch(
+                                        db, user_id, scan_id, req,
+                                        run_live_photo_link=False,
+                                        raw_thumbnails=raw_thumbs,
+                                    )
+                                    processed_total += res.processed
+                                    failed_total += res.failed
+                                    with thumb_lock:
+                                        for bi in batch_items:
+                                            if bi.relative_path in raw_thumbs:
+                                                known_thumb_hashes.add(bi.sha256)
+                                    batch_items = []
+                                    raw_thumbs = {}
                         except Exception as e:
                             try:
                                 db.rollback()
@@ -362,6 +366,23 @@ def _run_server_scan_worker(
                             batch_items = []
                             raw_thumbs = {}
                             print(f"Error processing prepared scan item: {e}")
+
+                        nxt = next(item_iter, None)
+                        if nxt is not None and not cancel_event.is_set():
+                            fp_full, fp_rel, fp_size, fp_mtime, fp_old = nxt
+                            in_flight.add(
+                                executor.submit(
+                                    _prepare_scan_item,
+                                    fp_full,
+                                    fp_rel,
+                                    fp_size,
+                                    fp_mtime,
+                                    fp_old,
+                                    known_thumb_hashes,
+                                    thumb_lock,
+                                    cancel_event,
+                                )
+                            )
 
         # Final batch
         if batch_items and not cancel_event.is_set():

@@ -480,9 +480,12 @@ def list_trashed_files(
 
     rows = query.order_by(desc(File.trashed_at)).all()
 
+    from app.core.path_security import chunked
     media_ids = [m.id for f, s, m in rows]
-    thumbs = db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(media_ids)).all() if media_ids else []
-    thumb_set = {t[0] for t in thumbs}
+    thumb_set = set()
+    for id_chunk in chunked(media_ids, 900):
+        for (mid,) in db.query(Thumbnail.media_id).filter(Thumbnail.media_id.in_(id_chunk)).all():
+            thumb_set.add(mid)
 
     items = []
 
