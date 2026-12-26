@@ -247,6 +247,9 @@ def _run_server_scan_worker(
             for fname in filenames:
                 if fname.startswith("."):
                     continue
+                full_candidate = os.path.join(dirpath, fname)
+                if os.path.islink(full_candidate):
+                    continue
                 ext = os.path.splitext(fname)[1].lower().lstrip(".")
                 if ext in IGNORED_EXTENSIONS:
                     continue
@@ -254,7 +257,7 @@ def _run_server_scan_worker(
                     rel_file = f"{rel_dir}/{fname}" if rel_dir else fname
                     if is_path_excluded(rel_file, excluded_patterns):
                         continue
-                    discovered.append(os.path.join(dirpath, fname))
+                    discovered.append(full_candidate)
 
         if cancel_event.is_set():
             complete_scan_job(db, user_id, scan_id, 0, 0, "Scansione annullata dall'utente")
@@ -273,9 +276,11 @@ def _run_server_scan_worker(
             if cancel_event.is_set():
                 break
             try:
+                if os.path.islink(full_path):
+                    continue
                 rel_path = os.path.relpath(full_path, root_path).replace("\\", "/")
                 seen_paths.append(rel_path)
-                stat = os.stat(full_path)
+                stat = os.lstat(full_path)
                 size_bytes = stat.st_size
                 mtime = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
                 fp = fingerprints.get(rel_path)

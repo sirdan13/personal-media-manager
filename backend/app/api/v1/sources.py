@@ -1,8 +1,9 @@
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel
-from fastapi import APIRouter, Depends, status, Body, Query
+from fastapi import APIRouter, Depends, status, Body, Query, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
+from app.core.path_security import is_admin_or_owner
 from app.schemas.source import SourceCreate, SourceUpdate, SourceOut
 from app.services.source_service import (
     get_user_sources,
@@ -49,11 +50,18 @@ router = APIRouter(prefix="/sources", tags=["Fonti & Archivi"])
 @router.get("/browse/filesystem")
 def browse_filesystem(
     path: Optional[str] = None,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
     """
     Browse directories and detected mounted volumes on the server (Mac/host).
+    Restricted to the server owner/admin.
     """
+    if not is_admin_or_owner(db, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo il proprietario/amministratore può sfogliare il filesystem del server."
+        )
     return browse_server_filesystem(path)
 
 @router.get("/events")

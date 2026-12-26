@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.core.config import settings
-from app.models.entities import AISettings, AIUsage, AICache, utc_now
+from app.models.entities import AISettings, AIUsage, AICache, User, utc_now
 
 PROMPT_VERSION = "9.0"
 
@@ -241,7 +241,8 @@ class OllamaProvider(BaseProvider):
     name: str = "ollama"
 
     def __init__(self, base_url: str = "http://localhost:11434", model: Optional[str] = None):
-        self.base_url = base_url.rstrip("/")
+        from app.core.path_security import validate_ollama_base_url
+        self.base_url = validate_ollama_base_url(base_url)
         self.model = model or "llama3.2"
 
     def generate_json(
@@ -276,13 +277,13 @@ class OllamaProvider(BaseProvider):
 
         timeout = httpx.Timeout(settings.AI_REQUEST_TIMEOUT_SECONDS)
         try:
-            with httpx.Client(timeout=timeout) as client:
+            with httpx.Client(timeout=timeout, follow_redirects=False) as client:
                 resp = client.post(url, json=payload)
         except Exception as e:
             raise AIProviderError(f"Ollama non raggiungibile su {self.base_url}: {e}")
 
         if resp.status_code != 200:
-            raise AIProviderError(f"Errore Ollama ({resp.status_code}): {resp.text}")
+            raise AIProviderError(f"Errore Ollama (HTTP {resp.status_code})")
 
         try:
             res_json = resp.json()
@@ -306,7 +307,7 @@ class OllamaProvider(BaseProvider):
         url = f"{self.base_url}/api/tags"
         timeout = httpx.Timeout(10.0)
         try:
-            with httpx.Client(timeout=timeout) as client:
+            with httpx.Client(timeout=timeout, follow_redirects=False) as client:
                 resp = client.get(url)
                 if resp.status_code != 200:
                     return []
@@ -384,7 +385,10 @@ def get_provider(db: Session, user_id: str) -> Optional[BaseProvider]:
         return None
 
     if ai_settings.provider == "gemini":
-        key = settings.GEMINI_API_KEY or ai_settings.api_key
+        from app.core.path_security import is_admin_or_owner
+        user_obj = db.query(User).filter(User.id == user_id).first()
+        env_key = settings.GEMINI_API_KEY if (user_obj and is_admin_or_owner(db, user_obj)) else None
+        key = env_key or ai_settings.api_key
         if not key:
             return None
         model = ai_settings.model_text or settings.GEMINI_DEFAULT_MODEL
@@ -414,9 +418,14 @@ def run_ai_json(
 
     ai_settings = get_ai_settings(db, user_id)
 
-    # Privacy check for cloud images
-    if images and provider.name == "gemini" and not bool(ai_settings.allow_cloud_images):
-        raise AIProviderError("Invio immagini al cloud non autorizzato (abilita 'Consenti invio immagini al cloud' nelle Impostazioni AI per usare Gemini Vision)")
+    # Privacy check for cloud images (also applies to any non-loopback Ollama endpoint)
+    from app.core.path_security import is_ollama_url_loopback
+    is_remote_provider = (
+        provider.name == "gemini"
+        or (provider.name == "ollama" and not is_ollama_url_loopback(getattr(provider, "base_url", "")))
+    )
+    if images and is_remote_provider and not bool(ai_settings.allow_cloud_images):
+        raise AIProviderError("Invio immagini al cloud/host remoto non autorizzato (abilita 'Consenti invio immagini al cloud' nelle Impostazioni AI)")
 
     target_model = model_override or getattr(provider, "model", "")
 

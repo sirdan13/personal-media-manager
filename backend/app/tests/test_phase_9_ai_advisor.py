@@ -266,7 +266,7 @@ def test_folder_advisor_rules_validation_and_expansion(client, auth_headers, tmp
     # Ingest 3 duplicate media + 1 unique in DCIM
     items = []
     for i in range(1, 4):
-        sha = f"dup_{i:060d}"
+        sha = f"d{i:063x}"
         content = f"CONTENT_{i}".encode("utf-8")
         (disk / "DCIM" / "100APPLE" / f"photo_{i}.jpg").write_bytes(content)
         (disk / "2024" / "Estate" / f"photo_{i}.jpg").write_bytes(content)
@@ -276,7 +276,7 @@ def test_folder_advisor_rules_validation_and_expansion(client, auth_headers, tmp
     # Unique media only in DCIM
     unique_content = b"UNIQUE_DCIM_ONLY"
     (disk / "DCIM" / "100APPLE" / "unique.jpg").write_bytes(unique_content)
-    items.append({"filename": "unique.jpg", "relative_path": "DCIM/100APPLE/unique.jpg", "extension": "jpg", "mime_type": "image/jpeg", "size_bytes": len(unique_content), "sha256": "unique_99999999999999999999999999999999999999999999999999999999999"})
+    items.append({"filename": "unique.jpg", "relative_path": "DCIM/100APPLE/unique.jpg", "extension": "jpg", "mime_type": "image/jpeg", "size_bytes": len(unique_content), "sha256": "f" + "9" * 63})
 
     scan = client.post(f"/api/v1/scans/{src}/start", headers=auth_headers, json={"total_files_discovered": len(items)}).json()
     client.post(f"/api/v1/scans/{scan['id']}/batch", headers=auth_headers, json={"items": items})
@@ -394,7 +394,7 @@ def test_best_shot_validation_and_favorite_protection(client, auth_headers, tmp_
     for i in range(1, 4):
         content = f"MEDIA_{i}".encode("utf-8")
         (disk / "photos" / f"shot_{i}.jpg").write_bytes(content)
-        sha = f"shot_{i:060d}"
+        sha = f"a{i:063x}"
         scan = client.post(f"/api/v1/scans/{src}/start", headers=auth_headers, json={"total_files_discovered": 1}).json()
         client.post(f"/api/v1/scans/{scan['id']}/batch", headers=auth_headers, json={
             "items": [
@@ -578,14 +578,14 @@ def test_smart_album_detection_and_creation(client, auth_headers, tmp_path, db):
     for i in range(20):
         t = base_date1 + timedelta(hours=i * 2)
         fn = f"siracusa_{i}.jpg"
-        sha = f"sira_{i:060d}"
+        sha = f"b{i:063x}"
         (disk / "photos" / fn).write_bytes(b"SIRA_BYTES")
         items.append({"filename": fn, "relative_path": f"photos/{fn}", "extension": "jpg", "mime_type": "image/jpeg", "size_bytes": 10, "sha256": sha, "captured_at": t.isoformat()})
 
     for i in range(20):
         t = base_date2 + timedelta(hours=i * 2)
         fn = f"milano_{i}.jpg"
-        sha = f"mila_{i:060d}"
+        sha = f"c{i:063x}"
         (disk / "photos" / fn).write_bytes(b"MILA_BYTES")
         items.append({"filename": fn, "relative_path": f"photos/{fn}", "extension": "jpg", "mime_type": "image/jpeg", "size_bytes": 10, "sha256": sha, "captured_at": t.isoformat()})
 

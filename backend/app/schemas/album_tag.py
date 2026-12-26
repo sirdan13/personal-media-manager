@@ -1,6 +1,7 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from typing import Optional, List
 from datetime import datetime
+from app.core.path_security import is_valid_hex_color
 
 class AlbumCreate(BaseModel):
     name: str
@@ -27,6 +28,16 @@ class AlbumAddMedia(BaseModel):
 class TagCreate(BaseModel):
     name: str
     color: Optional[str] = "#38bdf8"
+
+    @field_validator("color")
+    @classmethod
+    def validate_color(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return "#38bdf8"
+        cleaned = v.strip()
+        if not is_valid_hex_color(cleaned):
+            raise ValueError("Il colore del tag deve essere un codice esadecimale valido (#RRGGBB).")
+        return cleaned
 
 class TagOut(BaseModel):
     id: str

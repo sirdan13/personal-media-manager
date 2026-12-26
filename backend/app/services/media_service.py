@@ -141,29 +141,31 @@ def list_user_media(
         query = query.filter(~Media.id.in_(excl_subq))
 
     if folder:
+        from app.core.path_security import escape_like
         if folder == "(Radice)":
             query = query.filter(~File.relative_path.contains("/"))
         else:
             clean_folder = folder.replace("\\", "/").strip("/")
-            query = query.filter(File.relative_path.ilike(f"{clean_folder}/%"))
+            query = query.filter(File.relative_path.ilike(f"{escape_like(clean_folder)}/%", escape="\\"))
         
     if search:
-        s = f"%{search.strip()}%"
+        from app.core.path_security import escape_like
+        s = f"%{escape_like(search.strip())}%"
         tag_match_subq = exists().where(
             MediaTag.media_id == Media.id,
             MediaTag.tag_id == Tag.id,
-            Tag.name.ilike(s)
+            Tag.name.ilike(s, escape="\\")
         )
         query = query.filter(
             or_(
-                File.filename.ilike(s),
-                File.relative_path.ilike(s),
-                File.extension.ilike(s),
-                File.metadata_json.ilike(s),
-                Media.place_name.ilike(s),
+                File.filename.ilike(s, escape="\\"),
+                File.relative_path.ilike(s, escape="\\"),
+                File.extension.ilike(s, escape="\\"),
+                File.metadata_json.ilike(s, escape="\\"),
+                Media.place_name.ilike(s, escape="\\"),
                 tag_match_subq,
-                func.strftime('%Y', func.coalesce(Media.captured_at, Media.created_at)).ilike(s),
-                func.strftime('%Y-%m', func.coalesce(Media.captured_at, Media.created_at)).ilike(s)
+                func.strftime('%Y', func.coalesce(Media.captured_at, Media.created_at)).ilike(s, escape="\\"),
+                func.strftime('%Y-%m', func.coalesce(Media.captured_at, Media.created_at)).ilike(s, escape="\\")
             )
         )
 

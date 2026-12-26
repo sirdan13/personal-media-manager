@@ -32,12 +32,21 @@ def _resolve_safe_path_in_source(root_path: str, rel_path: str) -> Optional[str]
 def _append_manifest_log(root_path: str, entry: Dict[str, Any]) -> None:
     """
     Appends an audit log line to {root_path}/.pmm_trash/manifest.jsonl.
+    Guards against symlink targets via O_NOFOLLOW.
     """
     try:
         trash_dir = os.path.join(root_path, ".pmm_trash")
+        if os.path.islink(trash_dir):
+            print(f"Warning: refusing to follow symlink trash dir in {root_path}")
+            return
         os.makedirs(trash_dir, exist_ok=True)
         manifest_path = os.path.join(trash_dir, "manifest.jsonl")
-        with open(manifest_path, "a", encoding="utf-8") as f:
+        if os.path.islink(manifest_path):
+            print(f"Warning: refusing to append to symlink manifest in {root_path}")
+            return
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(manifest_path, flags, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except Exception as e:
         print(f"Warning: could not write trash manifest to {root_path}: {e}")
@@ -318,9 +327,10 @@ def trash_similar_media(
                 detail=f"Il media {m.id} ha una distanza dHash ({dist}) superiore al limite consentito ({max_distance})."
             )
 
-    # Fetch all active files for these media
+    # Fetch all active files for these media (defense-in-depth Source.user_id filter)
     active_files_query = db.query(File, Source).join(Source, File.source_id == Source.id).filter(
         File.media_id.in_([m.id for m in trash_medias]),
+        Source.user_id == user_id,
         File.availability_status.notin_(INACTIVE_FILE_STATUSES)
     ).all()
 

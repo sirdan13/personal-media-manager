@@ -5,14 +5,15 @@ import tempfile
 from datetime import datetime
 from PIL import Image, ImageOps
 from pydantic import BaseModel, field_validator
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.core.database import get_db, engine
 from app.core.config import settings
-from app.api.deps import get_current_user, get_current_user_from_header_or_query
+from app.core.path_security import is_admin_or_owner, require_loopback_client, resolve_safe_thumbnail_path_existing
+from app.api.deps import get_current_user
 from app.models.entities import User, Media, Thumbnail
 from app.services.geo_service import backfill_all_media_places
 from app.services.scan_service import recover_stale_scans
@@ -95,13 +96,9 @@ def compact_user_thumbnails(
     after_bytes = 0
 
     for thumb in thumbs:
-        full_path = os.path.join(settings.THUMBNAILS_DIR, thumb.storage_path)
-        if not os.path.isfile(full_path):
-            alt_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../data/thumbnails", thumb.storage_path))
-            if os.path.isfile(alt_path):
-                full_path = alt_path
-            else:
-                continue
+        full_path = resolve_safe_thumbnail_path_existing(thumb.storage_path)
+        if not full_path:
+            continue
 
         try:
             curr_size = os.path.getsize(full_path)
@@ -145,8 +142,17 @@ def compact_user_thumbnails(
 
 @router.get("/backup/db")
 def backup_database(
-    current_user: User = Depends(get_current_user_from_header_or_query)
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
 ):
+    client_host = request.client.host if request.client else None
+    require_loopback_client(client_host, "il backup completo del database")
+    if not is_admin_or_owner(db, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo il proprietario/amministratore del server può esportare il database completo."
+        )
     if not settings.DATABASE_URL.startswith("sqlite:///"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -204,7 +210,7 @@ def maintenance_geotag_backfill(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    updated_count = backfill_all_media_places(db)
+    updated_count = backfill_all_media_places(db, user_id=current_user.id)
     return {"updated_count": updated_count}
 
 @router.post("/maintenance/cleanup-stale-scans")
@@ -212,5 +218,5 @@ def maintenance_cleanup_stale_scans(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    recovered_count = recover_stale_scans(db)
+    recovered_count = recover_stale_scans(db, user_id=current_user.id)
     return {"recovered_count": recovered_count}

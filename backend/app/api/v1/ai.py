@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.config import settings
+from app.core.path_security import is_admin_or_owner, resolve_safe_thumbnail_path_existing, validate_ollama_base_url
 from app.api.deps import get_current_user
 from app.models.entities import User, Media, File, Source, Thumbnail, AISettings, AIUsage
 from app.schemas.media import FileOut
@@ -86,8 +87,8 @@ def get_ai_settings_endpoint(
     db: Session = Depends(get_db)
 ):
     ai_settings = get_ai_settings(db, current_user.id)
-    has_env_key = bool(settings.GEMINI_API_KEY)
-    effective_key = settings.GEMINI_API_KEY or ai_settings.api_key
+    has_env_key = bool(settings.GEMINI_API_KEY) and is_admin_or_owner(db, current_user)
+    effective_key = (settings.GEMINI_API_KEY if has_env_key else None) or ai_settings.api_key
     has_api_key = bool(effective_key)
     api_key_hint = None
     if effective_key:
@@ -141,7 +142,8 @@ def update_ai_settings_endpoint(
     if payload.model_vision is not None:
         ai_settings.model_vision = payload.model_vision
     if payload.ollama_base_url is not None:
-        ai_settings.ollama_base_url = payload.ollama_base_url
+        cleaned_ollama = payload.ollama_base_url.strip()
+        ai_settings.ollama_base_url = validate_ollama_base_url(cleaned_ollama) if cleaned_ollama else None
     if payload.allow_cloud_images is not None:
         ai_settings.allow_cloud_images = 1 if payload.allow_cloud_images else 0
 
@@ -165,14 +167,15 @@ def get_ai_models_endpoint(
 ):
     provider = None
     if provider_name == "gemini":
-        key = (api_key or "").strip() or settings.GEMINI_API_KEY
+        owner_env_key = settings.GEMINI_API_KEY if is_admin_or_owner(db, current_user) else None
+        key = (api_key or "").strip() or owner_env_key
         if not key:
             ai_settings = get_ai_settings(db, current_user.id)
             key = ai_settings.api_key
         if key:
             provider = GeminiProvider(api_key=key)
     elif provider_name == "ollama":
-        base_url = (ollama_base_url or "").strip() or "http://localhost:11434"
+        base_url = validate_ollama_base_url((ollama_base_url or "").strip() or "http://localhost:11434")
         provider = OllamaProvider(base_url=base_url)
 
     if provider is None:
@@ -194,7 +197,8 @@ def test_ai_connection(
     provider = None
     if payload and payload.provider and payload.provider != "none":
         if payload.provider == "gemini":
-            key = (payload.api_key or "").strip() or settings.GEMINI_API_KEY
+            owner_env_key = settings.GEMINI_API_KEY if is_admin_or_owner(db, current_user) else None
+            key = (payload.api_key or "").strip() or owner_env_key
             if not key:
                 ai_settings = get_ai_settings(db, current_user.id)
                 key = ai_settings.api_key
@@ -203,7 +207,7 @@ def test_ai_connection(
             model = payload.model or settings.GEMINI_DEFAULT_MODEL
             provider = GeminiProvider(api_key=key, model=model)
         elif payload.provider == "ollama":
-            base_url = (payload.ollama_base_url or "").strip() or "http://localhost:11434"
+            base_url = validate_ollama_base_url((payload.ollama_base_url or "").strip() or "http://localhost:11434")
             model = payload.model or "llama3.2"
             provider = OllamaProvider(base_url=base_url, model=model)
 
@@ -413,7 +417,7 @@ def rank_similar_photos_heuristic(
             continue
         m = media_map[mid]
         t = thumb_map.get(mid)
-        thumb_path = os.path.join(settings.THUMBNAILS_DIR, t.storage_path) if t else None
+        thumb_path = resolve_safe_thumbnail_path_existing(t.storage_path) if t else None
         db_f = file_map.get(mid)
         quality = compute_image_quality(m, thumbnail_full_path=thumb_path, db_file=db_f)
         cluster_items.append({

@@ -317,6 +317,20 @@ def save_thumbnail(
                 thumbnail_base64 = thumbnail_base64.split(",", 1)[1]
             raw_bytes = base64.b64decode(thumbnail_base64)
 
+        if len(raw_bytes) > 2 * 1024 * 1024:
+            print("Warning: thumbnail payload exceeds 2MB limit, skipping")
+            return
+
+        # Guard against decompression bombs and restrict accepted formats
+        Image.MAX_IMAGE_PIXELS = 40_000_000
+        _ALLOWED_THUMB_FORMATS = {"JPEG", "PNG", "WEBP"}
+
+        from app.core.path_security import is_valid_sha256, resolve_safe_thumbnail_path
+        clean_sha = (sha256 or "").strip().lower()
+        if not is_valid_sha256(clean_sha):
+            print(f"Warning: invalid sha256 '{sha256}' rejected in save_thumbnail")
+            return
+
         # Profile parameters
         prof = settings.THUMBNAIL_PROFILES.get(profile, settings.THUMBNAIL_PROFILES["balanced"])
         max_edge = prof["max_edge"]
@@ -324,6 +338,9 @@ def save_thumbnail(
 
         # Decode, transpose orientation, convert to RGB, resize, and encode in true WebP
         with Image.open(io.BytesIO(raw_bytes)) as img:
+            if (img.format or "").upper() not in _ALLOWED_THUMB_FORMATS:
+                print(f"Warning: unsupported thumbnail format '{img.format}', skipping")
+                return
             img = ImageOps.exif_transpose(img)
             if img.mode != "RGB":
                 img = img.convert("RGB")
@@ -342,16 +359,17 @@ def save_thumbnail(
         media = media_obj or db.query(Media).filter(Media.id == media_id).first()
         if media:
             media.dhash = dhash_str
-        
-        # Partitioned directory structure: /data/thumbnails/ab/cd/abcdef...webp
-        sub1 = sha256[:2]
-        sub2 = sha256[2:4]
-        dir_path = os.path.join(settings.THUMBNAILS_DIR, sub1, sub2)
-        os.makedirs(dir_path, exist_ok=True)
 
-        filename = f"{sha256}.webp"
-        file_path = os.path.join(dir_path, filename)
+        # Partitioned directory structure: /data/thumbnails/ab/cd/abcdef...webp
+        sub1 = clean_sha[:2]
+        sub2 = clean_sha[2:4]
+        filename = f"{clean_sha}.webp"
         rel_storage_path = os.path.join(sub1, sub2, filename)
+        file_path = resolve_safe_thumbnail_path(rel_storage_path)
+        if not file_path:
+            print(f"Warning: unsafe thumbnail path rejected for {clean_sha}")
+            return
+        os.makedirs(os.path.dirname(file_path), exist_ok=True)
 
         with open(file_path, "wb") as f:
             f.write(webp_bytes)

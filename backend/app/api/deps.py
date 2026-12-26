@@ -1,4 +1,6 @@
-from typing import Optional
+import threading
+import time
+from typing import Optional, Dict
 from fastapi import Depends, HTTPException, status, Query, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -8,26 +10,59 @@ from app.models.entities import User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db)
-) -> User:
-    payload = decode_access_token(token)
+# Lightweight short-TTL cache for high-frequency media/thumbnail auth checks
+_USER_EXISTS_CACHE: Dict[str, float] = {}
+_USER_CACHE_LOCK = threading.Lock()
+_USER_CACHE_TTL_SECONDS = 30.0
+
+
+def invalidate_user_auth_cache(user_id: Optional[str] = None) -> None:
+    with _USER_CACHE_LOCK:
+        if user_id:
+            _USER_EXISTS_CACHE.pop(user_id, None)
+        else:
+            _USER_EXISTS_CACHE.clear()
+
+
+def _resolve_user_from_payload(db: Session, payload: Optional[dict], allow_cache: bool = False) -> User:
     if not payload or "sub" not in payload:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Autenticazione richiesta o token scaduto",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    user_id = payload["sub"]
+    user_id = str(payload["sub"])
+
+    if allow_cache:
+        now = time.time()
+        with _USER_CACHE_LOCK:
+            cached_exp = _USER_EXISTS_CACHE.get(user_id)
+        if cached_exp and cached_exp > now:
+            stub = User(id=user_id)
+            return stub
+
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
+        invalidate_user_auth_cache(user_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Utente non trovato",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if allow_cache:
+        with _USER_CACHE_LOCK:
+            _USER_EXISTS_CACHE[user_id] = time.time() + _USER_CACHE_TTL_SECONDS
     return user
+
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db)
+) -> User:
+    payload = decode_access_token(token)
+    return _resolve_user_from_payload(db, payload, allow_cache=False)
+
 
 def get_current_user_from_header_or_query(
     request: Request,
@@ -45,17 +80,4 @@ def get_current_user_from_header_or_query(
             headers={"WWW-Authenticate": "Bearer"},
         )
     payload = decode_access_token(raw_token)
-    if not payload or "sub" not in payload:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Autenticazione richiesta o token scaduto",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    user = db.query(User).filter(User.id == payload["sub"]).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Utente non trovato",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return user
+    return _resolve_user_from_payload(db, payload, allow_cache=True)

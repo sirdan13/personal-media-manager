@@ -10,6 +10,11 @@ from sqlalchemy import func, exists
 from fastapi import HTTPException, status
 from app.models.entities import Source, File, Thumbnail, Media, AlbumMedia, MediaTag, generate_uuid
 from app.core.config import settings
+from app.core.path_security import (
+    escape_like,
+    resolve_safe_thumbnail_path_existing,
+    validate_source_root_path,
+)
 from app.schemas.source import SourceCreate, SourceUpdate, SourceOut
 
 def cleanup_orphan_media_ids(db: Session, media_ids: Set[str]) -> int:
@@ -20,13 +25,12 @@ def cleanup_orphan_media_ids(db: Session, media_ids: Set[str]) -> int:
         if remaining == 0:
             thumbs = db.query(Thumbnail).filter(Thumbnail.media_id == m_id).all()
             for t in thumbs:
-                if t.storage_path:
-                    disk_path = os.path.join(settings.THUMBNAILS_DIR, t.storage_path)
-                    if os.path.exists(disk_path):
-                        try:
-                            os.remove(disk_path)
-                        except Exception:
-                            pass
+                disk_path = resolve_safe_thumbnail_path_existing(t.storage_path)
+                if disk_path:
+                    try:
+                        os.remove(disk_path)
+                    except Exception:
+                        pass
                 db.delete(t)
             db.query(AlbumMedia).filter(AlbumMedia.media_id == m_id).delete(synchronize_session=False)
             db.query(MediaTag).filter(MediaTag.media_id == m_id).delete(synchronize_session=False)
@@ -98,12 +102,13 @@ def get_source_by_id(db: Session, user_id: str, source_id: str) -> Source:
     return source
 
 def create_source(db: Session, user_id: str, source_in: SourceCreate) -> Source:
+    safe_root = validate_source_root_path(source_in.root_path) if source_in.root_path else None
     source = Source(
         user_id=user_id,
         name=source_in.name,
         source_type=source_in.source_type,
         role=source_in.role or "primary",
-        root_path=source_in.root_path,
+        root_path=safe_root,
         excluded_paths=source_in.excluded_paths,
         persistent_identifier=source_in.persistent_identifier,
         status="online"
@@ -122,7 +127,7 @@ def update_source(db: Session, user_id: str, source_id: str, source_in: SourceUp
     if source_in.role is not None:
         source.role = source_in.role
     if source_in.root_path is not None:
-        source.root_path = source_in.root_path
+        source.root_path = validate_source_root_path(source_in.root_path) if source_in.root_path.strip() else None
     if source_in.excluded_paths is not None:
         source.excluded_paths = source_in.excluded_paths
     if source_in.notes is not None:
@@ -167,12 +172,12 @@ def delete_source(db: Session, user_id: str, source_id: str) -> None:
                 for p in thumb_paths:
                     remaining = db.query(Thumbnail).filter(Thumbnail.storage_path == p).first()
                     if not remaining:
-                        full_path = os.path.join(settings.THUMBNAILS_DIR, p)
-                        try:
-                            if os.path.isfile(full_path):
+                        full_path = resolve_safe_thumbnail_path_existing(p)
+                        if full_path:
+                            try:
                                 os.remove(full_path)
-                        except OSError:
-                            pass
+                            except OSError:
+                                pass
 
 def get_source_file_fingerprints(db: Session, user_id: str, source_id: str) -> dict:
     get_source_by_id(db, user_id, source_id) # ownership check
@@ -267,8 +272,7 @@ def quick_verify_sources(db: Session, user_id: str, source_id: Optional[str] = N
 
         for f in files:
             checked_files += 1
-            full_path = os.path.join(s.root_path, f.relative_path)
-            exists_on_disk = os.path.isfile(full_path)
+            exists_on_disk = bool(resolve_safe_source_file(s.root_path, f.relative_path))
             if not exists_on_disk:
                 if f.availability_status == "available":
                     f.availability_status = "missing"
@@ -518,6 +522,7 @@ def backup_copy_to_source(
             .join(Source, File.source_id == Source.id)
             .filter(
                 File.media_id == m_id,
+                Source.user_id == user_id,
                 File.availability_status.notin_(("missing", "trashed"))
             ).all()
         )
@@ -558,6 +563,9 @@ def backup_copy_to_source(
                 base, ext = os.path.splitext(dest_rel)
                 dest_rel = f"{base}_{m_id[:8]}{ext}"
                 dest_full = os.path.realpath(os.path.join(real_root, dest_rel))
+                if os.path.commonpath([real_root, dest_full]) != real_root or dest_full == real_root:
+                    errors.append({"media_id": m_id, "filename": src_file_obj.filename, "error": "Percorso di destinazione non valido."})
+                    continue
 
         try:
             os.makedirs(os.path.dirname(dest_full), exist_ok=True)
@@ -705,13 +713,12 @@ def exclude_and_purge_paths(
             if remaining == 0:
                 thumbs = db.query(Thumbnail).filter(Thumbnail.media_id == m_id).all()
                 for t in thumbs:
-                    if t.storage_path:
-                        disk_path = os.path.join(settings.THUMBNAILS_DIR, t.storage_path)
-                        if os.path.exists(disk_path):
-                            try:
-                                os.remove(disk_path)
-                            except Exception:
-                                pass
+                    disk_path = resolve_safe_thumbnail_path_existing(t.storage_path)
+                    if disk_path:
+                        try:
+                            os.remove(disk_path)
+                        except Exception:
+                            pass
                     db.delete(t)
                 
                 db.query(Media).filter(Media.id == m_id).delete()
@@ -797,11 +804,11 @@ def browse_server_filesystem(requested_path: Optional[str] = None) -> Dict[str, 
                 "type": "user_folder"
             })
 
-    # 3. Determine target directory
+    # 3. Determine target directory (with root allowlist validation)
     if not requested_path or not os.path.exists(requested_path):
         target_path = "/Volumes" if (is_mac and os.path.exists("/Volumes")) else home_dir
     else:
-        target_path = os.path.abspath(requested_path)
+        target_path = validate_source_root_path(requested_path, allow_volumes_index=is_mac) or home_dir
 
     # 4. List subdirectories
     subdirectories = []
@@ -872,7 +879,7 @@ def browse_source_folder(
         File.availability_status.notin_(("missing", "trashed")),
     )
     if prefix:
-        q = q.filter(File.relative_path.like(f"{prefix}%"))
+        q = q.filter(File.relative_path.like(f"{escape_like(prefix)}%", escape="\\"))
 
     rows = q.all()
 

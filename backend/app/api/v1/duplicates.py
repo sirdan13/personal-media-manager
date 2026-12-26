@@ -3,7 +3,7 @@ import io
 import json
 from typing import List, Optional
 from pydantic import BaseModel
-from fastapi import APIRouter, Depends, Query, Response, Body
+from fastapi import APIRouter, Depends, Query, Request, Response, Body
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.media import DuplicateGroupOut
@@ -90,7 +90,8 @@ def get_backup_gap_endpoint(
         ]
         writer = csv.DictWriter(output, fieldnames=fieldnames)
         writer.writeheader()
-        writer.writerows(gap["missing_items"])
+        from app.core.path_security import sanitize_csv_row
+        writer.writerows(sanitize_csv_row(r) for r in gap["missing_items"])
         return Response(
             content=output.getvalue(),
             media_type="text/csv",
@@ -153,7 +154,8 @@ def export_duplicate_report(
         "relative_path", "filename", "size_bytes", "recommended_action", "redundancy_role"
     ])
     writer.writeheader()
-    writer.writerows(rows)
+    from app.core.path_security import sanitize_csv_row
+    writer.writerows(sanitize_csv_row(r) for r in rows)
 
     return Response(
         content=output.getvalue(),
@@ -236,6 +238,7 @@ def empty_trash_endpoint(
 
 @router.post("/trash/reveal")
 def reveal_trash_folder_endpoint(
+    request: Request,
     source_id: str = Query(..., description="ID della fonte di cui aprire la cartella .pmm_trash"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
@@ -244,7 +247,10 @@ def reveal_trash_folder_endpoint(
     import platform
     import subprocess
     from fastapi import HTTPException, status
+    from app.core.path_security import require_loopback_client
     from app.services.source_service import get_source_by_id
+
+    require_loopback_client(request.client.host if request.client else None, "l'apertura della cartella sul server")
 
     src = get_source_by_id(db, current_user.id, source_id)
     if not src.root_path or not os.path.isdir(src.root_path):
@@ -263,10 +269,10 @@ def reveal_trash_folder_endpoint(
         if sys_name == "Darwin":
             subprocess.Popen(["open", trash_dir])
         elif sys_name == "Windows":
-            os.startfile(trash_dir)
+            subprocess.Popen(["explorer", os.path.normpath(trash_dir)])
         else:
             subprocess.Popen(["xdg-open", trash_dir])
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Impossibile aprire la cartella nel Finder: {e}")
+        raise HTTPException(status_code=500, detail=f"Impossibile aprire la cartella nel file manager: {e}")
 
     return {"status": "ok", "path": trash_dir}

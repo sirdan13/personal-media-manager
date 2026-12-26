@@ -2,7 +2,7 @@ import os
 import platform
 import subprocess
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, HTTPException, status, Response
+from fastapi import APIRouter, Depends, Query, HTTPException, Request, status, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from app.core.database import get_db
@@ -178,21 +178,10 @@ def get_thumbnail(
     if not thumb:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Miniatura non presente")
 
-    full_path = os.path.join(settings.THUMBNAILS_DIR, thumb.storage_path)
-    if not os.path.isfile(full_path):
-        alt_paths = [
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../backend/data/thumbnails", thumb.storage_path)),
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "../../data/thumbnails", thumb.storage_path)),
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../data/thumbnails", thumb.storage_path))
-        ]
-        found = False
-        for alt in alt_paths:
-            if os.path.isfile(alt):
-                full_path = alt
-                found = True
-                break
-        if not found:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File miniatura non presente su disco")
+    from app.core.path_security import resolve_safe_thumbnail_path_existing
+    full_path = resolve_safe_thumbnail_path_existing(thumb.storage_path)
+    if not full_path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File miniatura non presente su disco")
 
     # Seamless upgrade for low-res legacy thumbnails (e.g. <= 200px) when a source disk is online
     if thumb.width <= 200 or thumb.height <= 200:
@@ -319,15 +308,19 @@ def reveal_path_in_file_manager(abs_path: str) -> None:
 @router.post("/files/{file_id}/reveal")
 def reveal_file_endpoint(
     file_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    from app.core.path_security import require_loopback_client
+    require_loopback_client(request.client.host if request.client else None, "l'apertura del file sul server")
+
     f_obj = db.query(File).join(Media, File.media_id == Media.id)\
               .filter(File.id == file_id, Media.user_id == current_user.id).first()
     if not f_obj:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File non trovato")
 
-    source = db.query(Source).filter(Source.id == f_obj.source_id).first()
+    source = db.query(Source).filter(Source.id == f_obj.source_id, Source.user_id == current_user.id).first()
     if not source or not source.root_path or not os.path.isdir(source.root_path):
         source_name = source.name if source else "sconosciuto"
         raise HTTPException(
@@ -363,10 +356,14 @@ def reveal_file_endpoint(
 @router.post("/{media_id}/reveal")
 def reveal_media_endpoint(
     media_id: str,
+    request: Request,
     file_id: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    from app.core.path_security import require_loopback_client
+    require_loopback_client(request.client.host if request.client else None, "l'apertura del file sul server")
+
     media = db.query(Media).filter(Media.id == media_id, Media.user_id == current_user.id).first()
     if not media:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media non trovato")

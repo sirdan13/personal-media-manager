@@ -28,6 +28,10 @@ venv/
 ENV/
 *.sqlite3
 *.db
+*.db-wal
+*.db-shm
+*.db.bak
+.jwt_secret
 data/
 thumbnails/
 

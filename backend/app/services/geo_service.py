@@ -127,16 +127,19 @@ def resolve_and_cache_place(db: Session, lat: float, lon: float) -> Optional[str
         print(f"Offline geocode error for {lat},{lon}: {e}")
     return None
 
-def backfill_all_media_places(db: Session) -> int:
-    """Instantly resolves and sets place_name for all GPS photos in batch."""
+def backfill_all_media_places(db: Session, user_id: Optional[str] = None) -> int:
+    """Instantly resolves and sets place_name for GPS photos in batch (scoped to user_id when provided)."""
     if not HAS_RG:
         return 0
 
-    items = db.query(Media).filter(
+    query = db.query(Media).filter(
         Media.latitude.isnot(None),
         Media.longitude.isnot(None),
         Media.place_name.is_(None)
-    ).all()
+    )
+    if user_id:
+        query = query.filter(Media.user_id == user_id)
+    items = query.all()
 
     if not items:
         return 0

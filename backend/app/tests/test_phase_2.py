@@ -18,7 +18,7 @@ def test_sidecar_aae_and_dat_files_are_skipped(client, auth_headers, db):
                 "extension": "heic",
                 "mime_type": "image/heic",
                 "size_bytes": 2500000,
-                "sha256": "aaaa1111222233334444555566667777888899990000aaaabbbbccccddddeeee1"
+                "sha256": "aaaa1111222233334444555566667777888899990000aaaabbbbccccddddeee1"
             },
             {
                 "filename": "IMG_1001.AAE",
@@ -26,7 +26,7 @@ def test_sidecar_aae_and_dat_files_are_skipped(client, auth_headers, db):
                 "extension": "aae",
                 "mime_type": "application/xml",
                 "size_bytes": 1200,
-                "sha256": "bbbb1111222233334444555566667777888899990000aaaabbbbccccddddeeee2"
+                "sha256": "bbbb1111222233334444555566667777888899990000aaaabbbbccccddddeee2"
             },
             {
                 "filename": "Thumbs.dat",
@@ -34,16 +34,16 @@ def test_sidecar_aae_and_dat_files_are_skipped(client, auth_headers, db):
                 "extension": "dat",
                 "mime_type": "application/octet-stream",
                 "size_bytes": 4096,
-                "sha256": "cccc1111222233334444555566667777888899990000aaaabbbbccccddddeeee3"
+                "sha256": "cccc1111222233334444555566667777888899990000aaaabbbbccccddddeee3"
             }
         ]
     })
     client.post(f"/api/v1/scans/{scan['id']}/complete", headers=auth_headers, json={"total_processed": 3})
 
     # Verify that only the real photo was created as Media
-    media_aae = db.query(Media).filter(Media.canonical_sha256 == "bbbb1111222233334444555566667777888899990000aaaabbbbccccddddeeee2").first()
-    media_dat = db.query(Media).filter(Media.canonical_sha256 == "cccc1111222233334444555566667777888899990000aaaabbbbccccddddeeee3").first()
-    media_heic = db.query(Media).filter(Media.canonical_sha256 == "aaaa1111222233334444555566667777888899990000aaaabbbbccccddddeeee1").first()
+    media_aae = db.query(Media).filter(Media.canonical_sha256 == "bbbb1111222233334444555566667777888899990000aaaabbbbccccddddeee2").first()
+    media_dat = db.query(Media).filter(Media.canonical_sha256 == "cccc1111222233334444555566667777888899990000aaaabbbbccccddddeee3").first()
+    media_heic = db.query(Media).filter(Media.canonical_sha256 == "aaaa1111222233334444555566667777888899990000aaaabbbbccccddddeee1").first()
 
     assert media_aae is None
     assert media_dat is None
@@ -59,8 +59,8 @@ def test_apple_live_photo_pairing(client, auth_headers, db):
     scan = client.post(f"/api/v1/scans/{src['id']}/start", headers=auth_headers, json={"total_files_discovered": 2}).json()
 
     # Ingest IMG_2000.HEIC and IMG_2000.MOV in the same folder
-    photo_sha = "dddd1111222233334444555566667777888899990000aaaabbbbccccddddeeee4"
-    video_sha = "eeee1111222233334444555566667777888899990000aaaabbbbccccddddeeee5"
+    photo_sha = "dddd1111222233334444555566667777888899990000aaaabbbbccccddddeee4"
+    video_sha = "eeee1111222233334444555566667777888899990000aaaabbbbccccddddeee5"
 
     client.post(f"/api/v1/scans/{scan['id']}/batch", headers=auth_headers, json={
         "items": [

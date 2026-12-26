@@ -54,13 +54,14 @@ def suggest_best_shot(
             file_map[f.media_id] = f
 
     # Always compute heuristic ranking first
+    from app.core.path_security import resolve_safe_thumbnail_path_existing
     cluster_items = []
     thumb_paths: Dict[str, str] = {}
     for mid in media_ids:
         m = media_map[mid]
         t = thumb_map.get(mid)
-        t_path = os.path.join(settings.THUMBNAILS_DIR, t.storage_path) if t else None
-        if t_path and os.path.isfile(t_path):
+        t_path = resolve_safe_thumbnail_path_existing(t.storage_path) if t else None
+        if t_path:
             thumb_paths[mid] = t_path
         db_f = file_map.get(mid)
         quality = compute_image_quality(m, thumbnail_full_path=t_path, db_file=db_f)
