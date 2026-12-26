@@ -4,6 +4,7 @@ import json
 from typing import List, Optional
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, Query, Request, Response, Body
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.media import DuplicateGroupOut
@@ -147,18 +148,25 @@ def export_duplicate_report(
     if format == "json":
         return rows
 
-    # CSV formatting
-    output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=[
+    from app.core.path_security import sanitize_csv_row
+    fieldnames = [
         "group_sha256", "media_id", "file_id", "source_name", "source_status",
         "relative_path", "filename", "size_bytes", "recommended_action", "redundancy_role"
-    ])
-    writer.writeheader()
-    from app.core.path_security import sanitize_csv_row
-    writer.writerows(sanitize_csv_row(r) for r in rows)
+    ]
 
-    return Response(
-        content=output.getvalue(),
+    def _iter_csv():
+        buf = io.StringIO()
+        writer = csv.DictWriter(buf, fieldnames=fieldnames)
+        writer.writeheader()
+        yield buf.getvalue()
+        for r in rows:
+            buf.seek(0)
+            buf.truncate(0)
+            writer.writerow(sanitize_csv_row(r))
+            yield buf.getvalue()
+
+    return StreamingResponse(
+        _iter_csv(),
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="duplicates_report.csv"'}
     )

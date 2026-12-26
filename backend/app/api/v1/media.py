@@ -207,10 +207,23 @@ def get_timeline(
 
 @router.get("/map", response_model=List[MapMediaOut])
 def get_map(
+    lat_min: Optional[float] = Query(None, ge=-90, le=90),
+    lat_max: Optional[float] = Query(None, ge=-90, le=90),
+    lon_min: Optional[float] = Query(None, ge=-180, le=180),
+    lon_max: Optional[float] = Query(None, ge=-180, le=180),
+    limit: Optional[int] = Query(None, ge=1, le=50000),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    return get_map_media(db, current_user.id)
+    return get_map_media(
+        db,
+        current_user.id,
+        lat_min=lat_min,
+        lat_max=lat_max,
+        lon_min=lon_min,
+        lon_max=lon_max,
+        limit=limit,
+    )
 
 @router.get("/{media_id}", response_model=MediaDetailOut)
 def get_media(

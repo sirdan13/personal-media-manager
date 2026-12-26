@@ -22,11 +22,12 @@ RAW_EXTENSIONS = {
 
 IMAGE_EXTENSIONS = {
     "jpg", "jpeg", "png", "webp", "gif", "bmp", "tiff", "tif",
-    "heic", "heif", "avif"
+    "heic", "heif", "avif", "jxl"
 } | RAW_EXTENSIONS
 
 VIDEO_EXTENSIONS = {
-    "mp4", "mov", "m4v", "avi", "mkv", "webm", "wmv", "3gp", "ts"
+    "mp4", "mov", "m4v", "avi", "mkv", "webm", "flv", "wmv",
+    "3gp", "3g2", "ts", "mts", "m2ts", "mpg", "mpeg", "vob", "insv"
 }
 
 IGNORED_EXTENSIONS = {"aae", "xmp", "lrv", "thm", "dat", "ds_store", "db", "ini", "log"}

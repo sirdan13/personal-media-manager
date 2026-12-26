@@ -590,8 +590,16 @@ def get_timeline_buckets(db: Session, user_id: str) -> List[TimelineBucketOut]:
         ))
     return buckets
 
-def get_map_media(db: Session, user_id: str) -> List[MapMediaOut]:
-    rows = db.query(
+def get_map_media(
+    db: Session,
+    user_id: str,
+    lat_min: Optional[float] = None,
+    lat_max: Optional[float] = None,
+    lon_min: Optional[float] = None,
+    lon_max: Optional[float] = None,
+    limit: Optional[int] = None,
+) -> List[MapMediaOut]:
+    q = db.query(
         Media,
         func.count(Thumbnail.id).label("thumb_count"),
         func.min(File.filename).label("primary_filename")
@@ -601,8 +609,20 @@ def get_map_media(db: Session, user_id: str) -> List[MapMediaOut]:
          Media.user_id == user_id,
          Media.latitude.isnot(None),
          Media.longitude.isnot(None)
-     ).group_by(Media.id)\
-      .order_by(desc(Media.captured_at)).all()
+     )
+    if lat_min is not None:
+        q = q.filter(Media.latitude >= lat_min)
+    if lat_max is not None:
+        q = q.filter(Media.latitude <= lat_max)
+    if lon_min is not None:
+        q = q.filter(Media.longitude >= lon_min)
+    if lon_max is not None:
+        q = q.filter(Media.longitude <= lon_max)
+
+    q = q.group_by(Media.id).order_by(desc(Media.captured_at))
+    if limit is not None and limit > 0:
+        q = q.limit(limit)
+    rows = q.all()
 
     results = []
     for media, thumb_count, p_filename in rows:
