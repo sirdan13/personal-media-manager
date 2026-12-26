@@ -7,9 +7,13 @@ pydantic-settings>=2.4.0
 pyjwt>=2.9.0
 bcrypt>=4.2.0
 python-multipart>=0.0.9
-pytest>=8.3.0
 httpx>=0.27.0
 email-validator>=2.2.0
 reverse_geocoder>=1.5.1
+numpy>=2.0.0
 Pillow>=10.0.0
 requests>=2.31.0
+pytest>=8.3.0
+# Optional media decoding extras (install on Linux/Docker for full HEIC/RAW support):
+# pillow-heif>=0.18.0
+# rawpy>=0.21.0

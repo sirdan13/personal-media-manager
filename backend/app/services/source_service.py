@@ -783,12 +783,20 @@ def browse_server_filesystem(requested_path: Optional[str] = None) -> Dict[str, 
         except Exception:
             pass
     else:
-        for base in ["/media", "/mnt"]:
+        linux_bases = ["/media", "/mnt"]
+        curr_user = os.environ.get("USER") or ""
+        if curr_user:
+            linux_bases.extend([f"/media/{curr_user}", f"/run/media/{curr_user}"])
+        seen_paths = set()
+        for base in linux_bases:
             if os.path.exists(base):
                 try:
                     for item in sorted(os.listdir(base)):
                         full = os.path.join(base, item)
-                        if os.path.isdir(full) and not item.startswith("."):
+                        if full in seen_paths or item.startswith("."):
+                            continue
+                        if os.path.isdir(full):
+                            seen_paths.add(full)
                             volumes.append({
                                 "name": item,
                                 "path": full,
@@ -841,9 +849,12 @@ def browse_server_filesystem(requested_path: Optional[str] = None) -> Dict[str, 
     except (PermissionError, OSError):
         pass
 
-    parent_path = os.path.dirname(target_path) if target_path not in ("/", "/Volumes") else None
-    if target_path == "/Volumes":
+    norm_target = os.path.normpath(target_path)
+    calc_parent = os.path.dirname(norm_target)
+    if norm_target in ("/", "/Volumes") or calc_parent == norm_target:
         parent_path = None
+    else:
+        parent_path = calc_parent
 
     return {
         "current_path": target_path,

@@ -278,7 +278,8 @@ def _run_server_scan_worker(
             try:
                 if os.path.islink(full_path):
                     continue
-                rel_path = os.path.relpath(full_path, root_path).replace("\\", "/")
+                from app.core.path_security import normalize_rel_path
+                rel_path = normalize_rel_path(os.path.relpath(full_path, root_path))
                 seen_paths.append(rel_path)
                 stat = os.lstat(full_path)
                 size_bytes = stat.st_size

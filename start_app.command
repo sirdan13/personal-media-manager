@@ -1,19 +1,26 @@
-#!/bin/zsh
-set -e
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# 1. Build frontend if dist is missing
+HOST="${PMM_HOST:-127.0.0.1}"
+PORT="${PMM_PORT:-8089}"
+
+if [ ! -d "backend/venv" ]; then
+  echo "Creazione ambiente virtuale Python..."
+  python3 -m venv backend/venv
+  backend/venv/bin/pip install -q -r backend/requirements.txt
+fi
+
 if [ ! -f "frontend/dist/index.html" ]; then
   echo "Compilazione frontend in corso..."
   npm --prefix frontend run build
 fi
 
-# 2. Open browser shortly after server starts
-(sleep 1.5 && open "http://localhost:8089") &
+(sleep 1.5 && command -v open >/dev/null 2>&1 && open "http://127.0.0.1:${PORT}") &
 
-# 3. Start self-contained FastAPI server serving both API and UI
-echo "Avvio Personal Media Manager su http://localhost:8089 ..."
+echo "Avvio Personal Media Manager su http://${HOST}:${PORT} ..."
 cd backend
-exec ./venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8089
+exec ./venv/bin/uvicorn app.main:app --host "$HOST" --port "$PORT"

@@ -10,12 +10,16 @@ import os
 import sys
 import time
 import argparse
+import getpass
 import hashlib
 import mimetypes
 import base64
 import io
+import shutil
 import subprocess
 import tempfile
+import unicodedata
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Any, Tuple
 
@@ -253,12 +257,12 @@ class ScannerAgent:
                         thumb_img = None
 
             # 3. macOS native fallback via `sips` for RAW/HEIC if still needed
-            if thumb_img is None and sys.platform == "darwin":
+            if thumb_img is None and sys.platform == "darwin" and shutil.which("sips"):
                 try:
                     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp_f:
                         tmp_path = tmp_f.name
                     res = subprocess.run(
-                        ["sips", "-s", "format", "jpeg", "-Z", "512", filepath, "--out", tmp_path],
+                        ["sips", "-s", "format", "jpeg", "-Z", "512", os.path.abspath(filepath), "--out", tmp_path],
                         capture_output=True,
                         timeout=10
                     )
@@ -290,6 +294,88 @@ class ScannerAgent:
             meta["read_error"] = str(e)
 
         return captured_at, width, height, meta, thumb_base64
+
+    def extract_video_metadata_and_thumb(self, filepath: str) -> Tuple[Optional[str], Optional[int], Optional[int], Optional[float], Dict[str, Any], Optional[str]]:
+        """Extract basic video duration/dimensions and WebP thumbnail via ffprobe/ffmpeg (or macOS qlmanage)."""
+        meta: Dict[str, Any] = {}
+        width: Optional[int] = None
+        height: Optional[int] = None
+        duration_sec: Optional[float] = None
+        thumb_base64: Optional[str] = None
+        abs_fp = os.path.abspath(filepath)
+        max_edge, quality = THUMBNAIL_PROFILES.get(self.thumb_profile, (320, 65))
+
+        if shutil.which("ffprobe"):
+            try:
+                probe_res = subprocess.run(
+                    [
+                        "ffprobe", "-v", "error", "-show_entries", "format=duration:stream=width,height",
+                        "-of", "default=noprint_wrappers=1:nokey=1", abs_fp,
+                    ],
+                    capture_output=True,
+                    timeout=8,
+                )
+                if probe_res.returncode == 0:
+                    lines = [ln.strip() for ln in probe_res.stdout.decode(errors="ignore").splitlines() if ln.strip()]
+                    nums = []
+                    for ln in lines:
+                        try:
+                            nums.append(float(ln))
+                        except ValueError:
+                            pass
+                    if len(nums) >= 3:
+                        width, height, duration_sec = int(nums[0]), int(nums[1]), nums[2]
+                    elif len(nums) == 1:
+                        duration_sec = nums[0]
+            except Exception as e:
+                meta["ffprobe_error"] = str(e)
+
+        if shutil.which("ffmpeg") and HAS_PIL:
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp_f:
+                    tmp_jpg = tmp_f.name
+                try:
+                    res = subprocess.run(
+                        ["ffmpeg", "-y", "-ss", "00:00:01", "-i", abs_fp, "-vframes", "1", "-q:v", "4", tmp_jpg],
+                        capture_output=True,
+                        timeout=15,
+                    )
+                    if res.returncode == 0 and os.path.isfile(tmp_jpg) and os.path.getsize(tmp_jpg) > 0:
+                        with Image.open(tmp_jpg) as img:
+                            img = ImageOps.exif_transpose(img).convert("RGB")
+                            img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+                            width = width or img.size[0]
+                            height = height or img.size[1]
+                            buf = io.BytesIO()
+                            img.save(buf, format="WEBP", quality=quality, method=4)
+                            thumb_base64 = f"data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
+                finally:
+                    if os.path.exists(tmp_jpg):
+                        os.remove(tmp_jpg)
+            except Exception as e:
+                meta["ffmpeg_error"] = str(e)
+
+        if thumb_base64 is None and sys.platform == "darwin" and shutil.which("qlmanage") and HAS_PIL:
+            try:
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    subprocess.run(
+                        ["qlmanage", "-t", "-s", str(max(max_edge, 512)), "-o", tmpdir, abs_fp],
+                        capture_output=True,
+                        timeout=15,
+                    )
+                    for fname in os.listdir(tmpdir):
+                        if fname.endswith(".png"):
+                            with Image.open(os.path.join(tmpdir, fname)) as img:
+                                img = ImageOps.exif_transpose(img).convert("RGB")
+                                img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+                                buf = io.BytesIO()
+                                img.save(buf, format="WEBP", quality=quality, method=4)
+                                thumb_base64 = f"data:image/webp;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
+                            break
+            except Exception as e:
+                meta["qlmanage_error"] = str(e)
+
+        return None, width, height, duration_sec, meta, thumb_base64
 
     def start_scan(self, source_id: str, total_files: int) -> Optional[str]:
         """Signal start of scan job to backend."""
@@ -399,8 +485,10 @@ class ScannerAgent:
                 ext = os.path.splitext(file)[1].lower()
                 if ext in SUPPORTED_EXTS:
                     full_p = os.path.join(root, file)
-                    rel_p = os.path.relpath(full_p, abs_folder).replace("\\", "/")
-                    media_files.append((full_p, rel_p, file, ext))
+                    if os.path.islink(full_p):
+                        continue
+                    rel_p = unicodedata.normalize("NFC", os.path.relpath(full_p, abs_folder).replace("\\", "/"))
+                    media_files.append((full_p, rel_p, unicodedata.normalize("NFC", file), ext))
 
         total_discovered = len(media_files)
         print(f"  ✓ Discovered {total_discovered} supported media files.")
@@ -428,7 +516,9 @@ class ScannerAgent:
         for i, (full_path, rel_path, filename, ext) in enumerate(media_files, 1):
             seen_paths.append(rel_path)
             try:
-                stat = os.stat(full_path)
+                if os.path.islink(full_path):
+                    continue
+                stat = os.lstat(full_path)
                 size_bytes = stat.st_size
                 mtime = stat.st_mtime
                 mtime_iso = datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()
@@ -506,9 +596,11 @@ class ScannerAgent:
                 sha256 = self.compute_sha256(full_path)
                 mime = mimetypes.guess_type(filename)[0] or ("image/jpeg" if ext in SUPPORTED_IMAGE_EXTS else "video/mp4")
                 
-                captured_at, width, height, meta, thumb = None, None, None, {}, None
+                captured_at, width, height, duration_sec, meta, thumb = None, None, None, None, {}, None
                 if ext in SUPPORTED_IMAGE_EXTS:
                     captured_at, width, height, meta, thumb = self.extract_image_metadata_and_thumb(full_path)
+                elif ext in SUPPORTED_VIDEO_EXTS:
+                    captured_at, width, height, duration_sec, meta, thumb = self.extract_video_metadata_and_thumb(full_path)
 
                 item = {
                     "filename": filename,
@@ -521,6 +613,7 @@ class ScannerAgent:
                     "captured_at": captured_at,
                     "width": width,
                     "height": height,
+                    "duration_seconds": duration_sec,
                     "metadata_json": meta,
                     "thumbnail_base64": thumb
                 }
@@ -578,9 +671,9 @@ def main():
     parser = argparse.ArgumentParser(
         description="Personal Media Manager - Headless Local Scanner Agent (Milestone 5)"
     )
-    parser.add_argument("--server", default="http://localhost:8000", help="Backend URL (default: http://localhost:8000)")
-    parser.add_argument("--email", default="demo@example.com", help="User account email")
-    parser.add_argument("--password", default="demo123456", help="User account password")
+    parser.add_argument("--server", default="http://127.0.0.1:8000", help="Backend URL (default: http://127.0.0.1:8000)")
+    parser.add_argument("--email", default=os.environ.get("PMM_EMAIL"), required=not bool(os.environ.get("PMM_EMAIL")), help="User account email (or PMM_EMAIL env)")
+    parser.add_argument("--password", default=None, help="User account password (prefer PMM_PASSWORD env or interactive prompt)")
     parser.add_argument("--source-name", required=True, help="Friendly name for this source / drive")
     parser.add_argument("--path", required=True, help="Path to local folder or mount point to scan")
     parser.add_argument("--batch-size", type=int, default=50, help="Batch size for HTTP uploads (default: 50)")
@@ -590,10 +683,18 @@ def main():
 
     args = parser.parse_args()
 
+    parsed_srv = urlparse(args.server)
+    if parsed_srv.scheme == "http" and (parsed_srv.hostname or "").lower() not in ("localhost", "127.0.0.1", "::1"):
+        print("[WARNING] Connessione HTTP in chiaro su host remoto! Usa https:// per proteggere credenziali e token.")
+
+    password = args.password or os.environ.get("PMM_PASSWORD")
+    if not password:
+        password = getpass.getpass("Password account PMM: ")
+
     agent = ScannerAgent(
         server_url=args.server,
         email=args.email,
-        password=args.password,
+        password=password,
         thumb_profile=args.thumb_profile
     )
     agent.run(

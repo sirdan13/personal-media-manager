@@ -81,7 +81,7 @@ def _move_file_to_trash(
 
     # Target relative path inside same drive: .pmm_trash/files/<rel_path>
     clean_rel = f_obj.relative_path.replace("\\", "/").lstrip("/")
-    trash_rel = os.path.join(".pmm_trash", "files", clean_rel)
+    trash_rel = f".pmm_trash/files/{clean_rel}"
     dst_full_path = _resolve_safe_path_in_source(source.root_path, trash_rel)
 
     if not dst_full_path:
@@ -95,7 +95,7 @@ def _move_file_to_trash(
     if os.path.exists(dst_full_path):
         base, ext = os.path.splitext(clean_rel)
         suffix_rel = f"{base}_{f_obj.id[:8]}{ext}"
-        trash_rel = os.path.join(".pmm_trash", "files", suffix_rel)
+        trash_rel = f".pmm_trash/files/{suffix_rel}"
         dst_full_path = _resolve_safe_path_in_source(source.root_path, trash_rel)
 
     try:

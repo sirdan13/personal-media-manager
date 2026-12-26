@@ -28,7 +28,6 @@ if [ ! -d "venv" ]; then
     source venv/bin/activate
     pip install --upgrade pip
     pip install -r requirements.txt
-    pip install pillow requests
 else
     source venv/bin/activate
 fi
@@ -42,10 +41,14 @@ if [ ! -d "node_modules" ]; then
 fi
 
 # 4. Avvio Backend in background
+umask 077
+LOG_DIR="${PROJECT_ROOT}/backend/data/logs"
+mkdir -p "$LOG_DIR"
+chmod 700 "$LOG_DIR"
 echo "⚙️  [3/4] Avvio Backend FastAPI su http://127.0.0.1:8000..."
 cd "$BACKEND_DIR"
 source venv/bin/activate
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload > /tmp/pmm_backend.log 2>&1 &
+uvicorn app.main:app --host 127.0.0.1 --port 8000 > "${LOG_DIR}/backend.log" 2>&1 &
 BACKEND_PID=$!
 
 cleanup() {
@@ -93,7 +96,7 @@ echo "  🎉 Personal Media Manager è ATTIVO!"
 echo "----------------------------------------------------------------"
 echo "  💻 Web App:      http://localhost:5173"
 echo "  📖 Swagger API:  http://127.0.0.1:8000/docs"
-echo "  🔑 Account Demo: demo@example.com / demo123456"
+echo "  🔑 Account Demo: demo@example.com / DemoUser123!"
 echo "                   (oppure clicca 'Usa Account Demo' nel popup)"
 echo "----------------------------------------------------------------"
 echo "  Premi [Ctrl + C] in questo terminale per arrestare tutto."
