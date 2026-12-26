@@ -4,11 +4,13 @@ from typing import Optional, Dict
 from fastapi import Depends, HTTPException, status, Query, Request
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models.entities import User
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+SESSION_COOKIE_NAME = "pmm_session"
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
 # Lightweight short-TTL cache for high-frequency media/thumbnail auth checks
 _USER_EXISTS_CACHE: Dict[str, float] = {}
@@ -57,10 +59,18 @@ def _resolve_user_from_payload(db: Session, payload: Optional[dict], allow_cache
 
 
 def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    request: Request,
+    token: Optional[str] = Depends(oauth2_scheme),
     db: Session = Depends(get_db)
 ) -> User:
-    payload = decode_access_token(token)
+    raw_token = token or request.cookies.get(SESSION_COOKIE_NAME)
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Autenticazione richiesta o token mancante",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    payload = decode_access_token(raw_token)
     return _resolve_user_from_payload(db, payload, allow_cache=False)
 
 
@@ -69,10 +79,15 @@ def get_current_user_from_header_or_query(
     token: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ) -> User:
-    raw_token = token
+    raw_token = None
     auth_header = request.headers.get("Authorization")
     if auth_header and auth_header.lower().startswith("bearer "):
         raw_token = auth_header.split(" ", 1)[1].strip()
+    if not raw_token:
+        raw_token = request.cookies.get(SESSION_COOKIE_NAME)
+    # Allow deprecated ?token= query param only outside production mode
+    if not raw_token and settings.ENV != "production":
+        raw_token = token
     if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

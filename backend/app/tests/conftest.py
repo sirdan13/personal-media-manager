@@ -63,6 +63,7 @@ def auth_headers(client):
         "display_name": "Test User"
     })
     token = res.json()["access_token"]
+    client.cookies.clear()
     return {"Authorization": f"Bearer {token}"}
 
 @pytest.fixture
@@ -76,4 +77,5 @@ def other_user_headers(client):
         "display_name": "Other User"
     })
     token = res.json()["access_token"]
+    client.cookies.clear()
     return {"Authorization": f"Bearer {token}"}

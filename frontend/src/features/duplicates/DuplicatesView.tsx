@@ -585,10 +585,10 @@ export const DuplicatesView: React.FC = () => {
     try {
       const mode = activeTab === 'multi_source' ? 'multi_source' : 'intra_source';
       const url = ApiClient.getDuplicateExportUrl(format, preferredSourceId || undefined, mode);
+      const token = ApiClient.getToken();
       const res = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${ApiClient.getToken()}`
-        }
+        credentials: 'same-origin',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -858,10 +858,10 @@ export const DuplicatesView: React.FC = () => {
     if (!primarySourceId || !backupSourceId) return;
     try {
       const url = ApiClient.getBackupGapExportUrl(primarySourceId, backupSourceId, format, gapOnlyFavorites);
+      const token = ApiClient.getToken();
       const res = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${ApiClient.getToken()}`
-        }
+        credentials: 'same-origin',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));

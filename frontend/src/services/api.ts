@@ -1,7 +1,8 @@
 const API_BASE = '/api/v1';
 
 export class ApiClient {
-  private static token: string | null = localStorage.getItem('pmm_token');
+  // Browser session uses HttpOnly SameSite=Lax cookie; never persist JWTs in localStorage
+  private static token: string | null = null;
   private static onUnauthorized: (() => void) | null = null;
 
   public static setOnUnauthorized(handler: (() => void) | null) {
@@ -10,10 +11,11 @@ export class ApiClient {
 
   public static setToken(token: string | null) {
     this.token = token;
-    if (token) {
-      localStorage.setItem('pmm_token', token);
-    } else {
+    // Purge any legacy token left from older builds
+    try {
       localStorage.removeItem('pmm_token');
+    } catch {
+      // Ignore storage errors
     }
   }
 
@@ -32,13 +34,16 @@ export class ApiClient {
 
     const response = await fetch(`${API_BASE}${endpoint}`, {
       ...options,
+      credentials: 'same-origin',
       headers
     });
 
     if (!response.ok) {
       if (response.status === 401 && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/register')) {
         this.setToken(null);
-        this.onUnauthorized?.();
+        if (!endpoint.startsWith('/auth/me')) {
+          this.onUnauthorized?.();
+        }
         throw new Error('Sessione scaduta o non valida. Effettua nuovamente l’accesso.');
       }
       const errorData = await response.json().catch(() => ({ detail: response.statusText }));
@@ -53,15 +58,16 @@ export class ApiClient {
   }
 
   public static async logout(): Promise<void> {
-    if (this.token) {
-      try {
-        await fetch(`${API_BASE}/auth/logout`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${this.token}` }
-        });
-      } catch {
-        // Ignore network errors during logout
-      }
+    try {
+      const headers: Record<string, string> = {};
+      if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers
+      });
+    } catch {
+      // Ignore network errors during logout
     }
     this.setToken(null);
   }
@@ -416,6 +422,7 @@ export class ApiClient {
       headers.set('Authorization', `Bearer ${this.token}`);
     }
     const response = await fetch(`${API_BASE}/media?${q.toString()}`, {
+      credentials: 'same-origin',
       headers,
       signal
     });
@@ -710,9 +717,9 @@ export class ApiClient {
   }
 
   public static async downloadMediaFile(mediaId: string, filename: string): Promise<void> {
-    const headers: Record<string, string> = {};
-    if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
-    const res = await fetch(`${API_BASE}/media/${encodeURIComponent(mediaId)}/stream?download=true`, { headers });
+    const res = await fetch(`${API_BASE}/media/${encodeURIComponent(mediaId)}/stream?download=true`, {
+      credentials: 'same-origin'
+    });
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
       throw new Error(errJson.detail || `Download fallito (HTTP ${res.status})`);
@@ -729,23 +736,19 @@ export class ApiClient {
   }
 
   public static getThumbnailUrl(mediaId: string): string {
-    const token = this.getToken();
-    return `${API_BASE}/media/${mediaId}/thumbnail${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    return `${API_BASE}/media/${mediaId}/thumbnail`;
   }
 
   public static getMediaDownloadUrl(mediaId: string): string {
-    const token = this.getToken();
-    return `${API_BASE}/media/${mediaId}/stream?download=true${token ? `&token=${encodeURIComponent(token)}` : ''}`;
+    return `${API_BASE}/media/${mediaId}/stream?download=true`;
   }
 
   public static getMediaPreviewUrl(mediaId: string, maxEdge = 1920): string {
-    const token = this.getToken();
-    return `${API_BASE}/media/${mediaId}/preview?max_edge=${maxEdge}${token ? `&token=${encodeURIComponent(token)}` : ''}`;
+    return `${API_BASE}/media/${mediaId}/preview?max_edge=${maxEdge}`;
   }
 
   public static getMediaStreamUrl(mediaId: string): string {
-    const token = this.getToken();
-    return `${API_BASE}/media/${mediaId}/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    return `${API_BASE}/media/${mediaId}/stream`;
   }
 
   // Storage Optimization & Profile Settings
@@ -789,6 +792,7 @@ export class ApiClient {
 
     const res = await fetch(`${API_BASE}/settings/backup/db`, {
       method: 'GET',
+      credentials: 'same-origin',
       headers
     });
     if (!res.ok) {

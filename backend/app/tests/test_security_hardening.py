@@ -185,3 +185,26 @@ def test_security_headers_present(client: TestClient):
     assert res.headers.get("X-Content-Type-Options") == "nosniff"
     assert res.headers.get("X-Frame-Options") == "DENY"
     assert res.headers.get("Referrer-Policy") == "same-origin"
+
+
+def test_httponly_cookie_session_flow(client: TestClient):
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "cookie.user@example.com", "password": "StrongPassword123!"},
+    )
+    assert reg.status_code == 201
+    set_cookie = reg.headers.get("set-cookie", "").lower()
+    assert "pmm_session=" in set_cookie
+    assert "httponly" in set_cookie
+    assert "samesite=lax" in set_cookie
+
+    # Subsequent call works via cookie alone (no Authorization header)
+    me_res = client.get("/api/v1/auth/me")
+    assert me_res.status_code == 200
+    assert me_res.json()["email"] == "cookie.user@example.com"
+
+    # Logout clears cookie and revokes token
+    out_res = client.post("/api/v1/auth/logout")
+    assert out_res.status_code == 200
+    client.cookies.clear()
+    assert client.get("/api/v1/auth/me").status_code == 401

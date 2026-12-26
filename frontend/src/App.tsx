@@ -43,23 +43,17 @@ export const App: React.FC = () => {
     return () => ApiClient.setOnUnauthorized(null);
   }, []);
 
-  // Check login on load
+  // Check login on load via HttpOnly session cookie (purges any legacy localStorage token)
   useEffect(() => {
-    const token = ApiClient.getToken();
-    if (token) {
-      ApiClient.getMe()
-        .then((user) => {
-          setCurrentUser(user);
-        })
-        .catch(() => {
-          ApiClient.setToken(null);
-          setIsAuthModalOpen(true);
-        })
-        .finally(() => setInitializing(false));
-    } else {
-      setIsAuthModalOpen(true);
-      setInitializing(false);
-    }
+    ApiClient.setToken(null);
+    ApiClient.getMe()
+      .then((user) => {
+        setCurrentUser(user);
+      })
+      .catch(() => {
+        setIsAuthModalOpen(true);
+      })
+      .finally(() => setInitializing(false));
   }, []);
 
   // Poll proactive background monitor events (USB drive mount/unmount & local folder integrity)
