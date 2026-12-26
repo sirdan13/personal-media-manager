@@ -539,6 +539,7 @@ const DiskBrowserPane: React.FC<DiskBrowserPaneProps> = ({
                                 src={ApiClient.getThumbnailUrl(file.media_id)}
                                 alt={file.filename}
                                 loading="lazy"
+                                decoding="async"
                                 style={{ width: '22px', height: '22px', objectFit: 'cover', borderRadius: '4px', flexShrink: 0 }}
                               />
                             ) : file.media_type === 'video' ? (
@@ -587,6 +588,8 @@ const DiskBrowserPane: React.FC<DiskBrowserPaneProps> = ({
                 <img
                   src={ApiClient.getThumbnailUrl(selectedFile.media_id)}
                   alt={selectedFile.filename}
+                  loading="lazy"
+                  decoding="async"
                   style={{ width: '100%', height: '160px', objectFit: 'contain', borderRadius: '8px', background: '#020617' }}
                 />
               ) : (
@@ -726,6 +729,7 @@ const DiskBrowserPane: React.FC<DiskBrowserPaneProps> = ({
                           src={ApiClient.getThumbnailUrl(file.media_id)}
                           alt={file.filename}
                           loading="lazy"
+                          decoding="async"
                           style={{ width: '30px', height: '30px', objectFit: 'cover', borderRadius: '5px', flexShrink: 0 }}
                         />
                       ) : (

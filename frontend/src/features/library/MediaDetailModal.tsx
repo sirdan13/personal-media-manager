@@ -609,7 +609,25 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
               </div>
             ) : data?.has_thumbnail ? (
               <>
-                <div style={{
+                <div
+                  onTouchStart={(e) => {
+                    const touch = e.touches[0];
+                    (e.currentTarget as HTMLDivElement).dataset.swipeX = String(touch.clientX);
+                    (e.currentTarget as HTMLDivElement).dataset.swipeY = String(touch.clientY);
+                  }}
+                  onTouchEnd={(e) => {
+                    const startX = Number((e.currentTarget as HTMLDivElement).dataset.swipeX || NaN);
+                    const startY = Number((e.currentTarget as HTMLDivElement).dataset.swipeY || NaN);
+                    if (Number.isNaN(startX) || Number.isNaN(startY)) return;
+                    const touch = e.changedTouches[0];
+                    const dx = touch.clientX - startX;
+                    const dy = touch.clientY - startY;
+                    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+                      if (dx < 0 && hasNext && onNext) onNext();
+                      else if (dx > 0 && hasPrev && onPrev) onPrev();
+                    }
+                  }}
+                  style={{
                   flex: 1,
                   width: '100%',
                   height: '100%',
@@ -622,6 +640,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                   <img
                     src={loadHd ? ApiClient.getMediaPreviewUrl(data.id) : ApiClient.getThumbnailUrl(data.id)}
                     alt={primaryFile?.filename || 'Media'}
+                    decoding="async"
                     onError={() => {
                       if (loadHd) {
                         setHdError('Disco offline o anteprima HD non disponibile.');

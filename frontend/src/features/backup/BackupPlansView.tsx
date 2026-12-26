@@ -722,6 +722,7 @@ export const BackupPlansView: React.FC = () => {
                                   src={ApiClient.getThumbnailUrl(item.media_id)}
                                   alt={item.filename}
                                   loading="lazy"
+                                  decoding="async"
                                   style={{ width: '32px', height: '32px', objectFit: 'cover', borderRadius: '6px', flexShrink: 0, background: '#020617' }}
                                 />
                               ) : (

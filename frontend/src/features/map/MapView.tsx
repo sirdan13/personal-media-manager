@@ -138,7 +138,12 @@ export const MapView: React.FC<MapViewProps> = ({ onNavigateToLocation }) => {
 
       if (mapMedia.length === 0) return;
 
-      const clusters = clusterMapPoints(mapMedia, map, 56);
+      // Viewport culling before clustering keeps pan/zoom smooth on large libraries
+      const paddedBounds = map.getBounds().pad(0.15);
+      const visiblePoints = mapMedia.filter((p) => paddedBounds.contains([p.latitude, p.longitude]));
+      if (visiblePoints.length === 0) return;
+
+      const clusters = clusterMapPoints(visiblePoints, map, 56);
       const PIN_ICON_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:middle;margin-right:3px;"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
 
       for (const cluster of clusters) {
@@ -232,7 +237,7 @@ export const MapView: React.FC<MapViewProps> = ({ onNavigateToLocation }) => {
               ${placeHtml}
               ${
                 thumbUrl
-                  ? `<img src="${thumbUrl}" alt="Media" style="width: 100%; height: 110px; object-fit: cover; border-radius: 6px; margin-bottom: 6px;" />`
+                  ? `<img src="${thumbUrl}" alt="${safeFilename}" loading="lazy" decoding="async" style="width: 100%; height: 110px; object-fit: cover; border-radius: 6px; margin-bottom: 6px;" />`
                   : `<div style="height: 80px; background: #334155; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #94a3b8; font-size: 11px; margin-bottom: 6px;">Nessuna miniatura</div>`
               }
               <div style="font-size: 12px; font-weight: 600; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
@@ -378,6 +383,30 @@ export const MapView: React.FC<MapViewProps> = ({ onNavigateToLocation }) => {
             fontSize: '13px'
           }}>
             {error}
+          </div>
+        )}
+
+        {!loading && !error && mapMedia.length === 0 && (
+          <div style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.85)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 900,
+            color: '#cbd5e1',
+            fontSize: '14px',
+            gap: '8px',
+            padding: '24px',
+            textAlign: 'center'
+          }}>
+            <MapPin size={32} color="#38bdf8" />
+            <div style={{ fontWeight: 600, color: '#f8fafc' }}>Nessuna foto geolocalizzata trovata</div>
+            <div style={{ fontSize: '13px', color: '#94a3b8', maxWidth: '380px' }}>
+              Le foto con coordinate GPS nei metadati EXIF appariranno automaticamente su questa mappa dopo la scansione.
+            </div>
           </div>
         )}
 

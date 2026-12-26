@@ -91,10 +91,14 @@ async function generateImageThumbnail(
       }
     }
 
-    // Attempt createImageBitmap with resize options if supported (most efficient)
+    // Attempt createImageBitmap with explicit imageOrientation & target resizing to avoid full-res decode and double-rotation
     if (typeof createImageBitmap === 'function') {
       try {
-        const bmp = await createImageBitmap(sourceBlob);
+        const bmp = await createImageBitmap(sourceBlob, {
+          imageOrientation: 'from-image',
+          resizeWidth: MAX_THUMBNAIL_EDGE,
+          resizeQuality: 'medium',
+        } as ImageBitmapOptions);
         const { targetWidth, targetHeight } = calculateTargetDimensions(
           bmp.width,
           bmp.height,
@@ -111,13 +115,13 @@ async function generateImageThumbnail(
           return undefined;
         }
 
-        applyOrientationTransform(ctx, targetWidth, targetHeight, orientation);
+        // imageOrientation: 'from-image' already applies EXIF rotation in Chromium/Safari/Firefox
         ctx.drawImage(bmp, 0, 0, targetWidth, targetHeight);
         bmp.close();
 
         return canvasToThumbnail(canvas, targetWidth, targetHeight);
       } catch {
-        // Fallback to standard Image element if createImageBitmap fails (e.g. SVG or certain WebP/HEIC)
+        // Fallback to standard Image element if createImageBitmap options fail (e.g. older browsers / SVG / HEIC)
       }
     }
 

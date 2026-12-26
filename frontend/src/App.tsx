@@ -20,19 +20,46 @@ const BackupPlansView = lazy(() => import('./features/backup/BackupPlansView').t
 const BrowseView = lazy(() => import('./features/browse/BrowseView').then(m => ({ default: m.BrowseView })));
 const TutorialView = lazy(() => import('./features/tutorial/TutorialView').then(m => ({ default: m.TutorialView })));
 
+const VALID_TABS = new Set([
+  'dashboard', 'library', 'photos', 'videos', 'favorites', 'albums',
+  'map', 'duplicates', 'trash', 'backup_plans', 'browse', 'sources',
+  'scans', 'settings', 'tutorial'
+]);
+
+const readTabFromHash = (): string => {
+  const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0].replace(/-/g, '_');
+  return VALID_TABS.has(raw) ? raw : 'dashboard';
+};
+
 export const App: React.FC = () => {
   const { toast } = useToast();
   const lastProactiveEventIdRef = useRef<string | undefined>(undefined);
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isTutorialOpen, setIsTutorialOpen] = useState(false);
-  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [currentTab, setCurrentTabState] = useState<string>(() => readTabFromHash());
   const [sourceToScan, setSourceToScan] = useState<any | null>(null);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
   const [geoFilter, setGeoFilter] = useState<{ latMin: number; latMax: number; lonMin: number; lonMax: number; label?: string } | null>(null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [initializing, setInitializing] = useState(true);
+
+  const setCurrentTab = (tab: string) => {
+    const next = VALID_TABS.has(tab) ? tab : 'dashboard';
+    setCurrentTabState(next);
+    const nextHash = `#/${next.replace(/_/g, '-')}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = nextHash;
+    }
+  };
+
+  // Sync browser Back/Forward with currentTab
+  useEffect(() => {
+    const handleHashChange = () => setCurrentTabState(readTabFromHash());
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
 
   // Global 401 handler -> prompt re-authentication cleanly
   useEffect(() => {
