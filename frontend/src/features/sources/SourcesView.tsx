@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ApiClient } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../components/ConfirmDialog';
 import {
   HardDrive,
   FolderPlus,
@@ -29,6 +30,7 @@ interface SourcesViewProps {
 
 export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }) => {
   const { toast } = useToast();
+  const { confirm } = useConfirm();
   const [sources, setSources] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -257,10 +259,11 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
   const handleCopyMissingToSecondary = async () => {
     if (!compareResult || !compareResult.missing_items?.length) return;
     const targetSrc = sources.find((s) => s.id === compareSecondaryId);
-    const confirmed = window.confirm(
-      `Copiare ${compareResult.missing_count} file (${formatBytes(compareResult.missing_bytes)}) sul disco "${targetSrc?.name || 'Destinazione'}"?\n\n` +
-      `Ogni file verrà copiato preservando la struttura originale e verificato tramite SHA-256.`
-    );
+    const confirmed = await confirm({
+      title: 'Copia file mancanti su backup',
+      message: `Copiare ${compareResult.missing_count} file (${formatBytes(compareResult.missing_bytes)}) sul disco "${targetSrc?.name || 'Destinazione'}"?\n\nOgni file verrà copiato preservando la struttura originale e verificato tramite SHA-256.`,
+      confirmLabel: 'Avvia copia',
+    });
     if (!confirmed) return;
 
     try {
@@ -300,11 +303,12 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
   };
 
   const handleDeleteSource = async (sourceId: string, sourceName: string) => {
-    const confirmed = window.confirm(
-      `Sei sicuro di voler eliminare la fonte "${sourceName}" dal catalogo?\n\n` +
-      `ATTENZIONE (100% Read-Only): I file originali presenti sul tuo disco/cartella NON verranno MAI toccati né cancellati.\n` +
-      `Verranno rimossi soltanto i record dal catalogo e le miniature generate in cache.`
-    );
+    const confirmed = await confirm({
+      title: 'Rimuovi fonte dal catalogo',
+      message: `Sei sicuro di voler eliminare la fonte "${sourceName}" dal catalogo?\n\nI file originali presenti sul tuo disco/cartella NON verranno toccati né cancellati.\nVerranno rimossi soltanto i record dal catalogo e le miniature orfane in cache.`,
+      confirmLabel: 'Rimuovi fonte',
+      danger: true,
+    });
     if (!confirmed) return;
 
     try {

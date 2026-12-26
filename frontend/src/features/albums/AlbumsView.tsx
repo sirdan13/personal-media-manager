@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ApiClient, SmartAlbumEvent } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../components/ConfirmDialog';
 import {
   Folder,
   Tag as TagIcon,
@@ -22,6 +23,7 @@ interface AlbumsViewProps {
 
 export const AlbumsView: React.FC<AlbumsViewProps> = ({ onSelectAlbum, onSelectTag }) => {
   const { toast } = useToast();
+  const { confirm } = useConfirm();
   const [albums, setAlbums] = useState<any[]>([]);
   const [tags, setTags] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -166,7 +168,12 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({ onSelectAlbum, onSelectT
 
   const handleDeleteAlbum = async (albumId: string, albumName: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const confirmed = window.confirm(`Eliminare l'album virtuale "${albumName}"?\n(I file originali sui tuoi dischi non verranno toccati).`);
+    const confirmed = await confirm({
+      title: 'Elimina album virtuale',
+      message: `Eliminare l'album virtuale "${albumName}"?\n(I file originali sui tuoi dischi non verranno toccati).`,
+      confirmLabel: 'Elimina album',
+      danger: true,
+    });
     if (!confirmed) return;
     try {
       await ApiClient.deleteAlbum(albumId);
@@ -192,7 +199,12 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({ onSelectAlbum, onSelectT
 
   const handleDeleteTag = async (tagId: string, tagName: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    const confirmed = window.confirm(`Eliminare il tag "${tagName}"?`);
+    const confirmed = await confirm({
+      title: 'Elimina tag',
+      message: `Eliminare il tag "${tagName}"?`,
+      confirmLabel: 'Elimina tag',
+      danger: true,
+    });
     if (!confirmed) return;
     try {
       await ApiClient.deleteTag(tagId);

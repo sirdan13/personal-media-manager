@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ApiClient } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../components/ConfirmDialog';
 import {
   X,
   Camera,
@@ -48,6 +49,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
   onMediaUpdated
 }) => {
   const { toast } = useToast();
+  const { confirm } = useConfirm();
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +95,12 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
       ? `ATTENZIONE: "${f.filename}" su "${f.source_name}" è l'UNICA copia attiva di questo media.\n\nSpostarla nel cestino (.pmm_trash)?`
       : `Spostare questa copia ("${f.filename}" su "${f.source_name}") nel cestino .pmm_trash?\n\nResteranno comunque ${activeFiles.length - 1} altre copie attive.`;
 
-    if (!window.confirm(msg)) return;
+    if (!(await confirm({
+      title: isLastCopy ? 'Sposta unica copia nel Cestino' : 'Sposta copia nel Cestino',
+      message: msg,
+      confirmLabel: 'Sposta nel Cestino',
+      danger: true,
+    }))) return;
 
     try {
       setTrashingFileId(f.id);

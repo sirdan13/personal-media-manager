@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../components/ConfirmDialog';
 import {
   Copy,
   CheckCircle2,
@@ -44,6 +45,7 @@ type DuplicateTab = 'intra_source' | 'multi_source' | 'backup_gap' | 'similar' |
 
 export const DuplicatesView: React.FC = () => {
   const { toast } = useToast();
+  const { confirm } = useConfirm();
   const [activeTab, setActiveTab] = useState<DuplicateTab>('intra_source');
   const [duplicateGroups, setDuplicateGroups] = useState<any[]>([]);
   const [similarGroups, setSimilarGroups] = useState<any[]>([]);
@@ -772,10 +774,12 @@ export const DuplicatesView: React.FC = () => {
       return;
     }
 
-    const confirmed = window.confirm(
-      `Spostare ${toTrash.length} copia/e ridondante/i nella cartella protetta .pmm_trash sullo stesso disco?\n\n` +
-      `Almeno 1 copia originale resterà intatta e potrai ripristinare i file in qualsiasi momento dal Cestino Dischi.`
-    );
+    const confirmed = await confirm({
+      title: 'Sposta copie ridondanti nel Cestino',
+      message: `Spostare ${toTrash.length} ${toTrash.length === 1 ? 'copia ridondante' : 'copie ridondanti'} nel cestino protetto sullo stesso disco?\n\nAlmeno 1 copia originale resterà intatta e potrai ripristinare i file in qualsiasi momento dalla sezione Cestino.`,
+      confirmLabel: 'Sposta nel Cestino',
+      danger: true,
+    });
     if (!confirmed) return;
 
     try {
@@ -831,11 +835,12 @@ export const DuplicatesView: React.FC = () => {
 
     if (totalFiles === 0) return;
 
-    const confirmed = window.confirm(
-      `ATTENZIONE — AZIONE IRREVERSIBILE\n\n` +
-      `Stai per eliminare DEFINITIVAMENTE dal disco ${totalFiles} file presenti in .pmm_trash (${formatBytes(totalBytes)}).\n` +
-      `Lo spazio verrà liberato fisicamente e i file non potranno più essere ripristinati.\n\nVuoi procedere?`
-    );
+    const confirmed = await confirm({
+      title: 'Eliminazione definitiva',
+      message: `Stai per eliminare DEFINITIVAMENTE dal disco ${totalFiles} file presenti nel cestino (${formatBytes(totalBytes)}).\nLo spazio verrà liberato fisicamente e i file non potranno più essere ripristinati.\n\nVuoi procedere?`,
+      confirmLabel: 'Elimina definitivamente',
+      danger: true,
+    });
     if (!confirmed) return;
 
     setEmptyingTrash(true);

@@ -22,7 +22,15 @@ Questo documento traccia tutte le modifiche applicate a seguito dell'audit compl
 | `6aca601` | **PWA baseline & Docs** | `manifest.webmanifest`, `sw.js` (cache-first asset `/assets/`, network-first shell, `/api/` escluso), meta iOS/PWA in `index.html`, registrazione SW solo in produzione e aggiornamento registro remediation. |
 | `4692bfe` | **Identità dischi & Privacy AI** | Marker `.pmm_volume_id` (`O_NOFOLLOW`, innocuo su mount read-only) in `Source.persistent_identifier` con blocco anti-scambio disco in `quick_verify_sources`; colonna/migrazione `allow_cloud_metadata` su `ai_settings` (Gemini & Ollama remoti); difesa da prompt injection indiretto nei system prompt AI; `test_volume_and_privacy.py`. |
 | `0616a79` | **Indice Full-Text SQLite FTS5** | Tabella virtuale `files_fts` (`unicode61 remove_diacritics 2`) con trigger `INSERT`/`UPDATE`/`DELETE` indicizzati su `files.rowid` (`O(log N)`) su filename, path, estensione, EXIF make/model/lens, luogo e `YYYY-MM`; attivo su `list_user_media` con fallback `ILIKE`. Benchmark reale su **203.392 file**: `2024*` → 8.184 media in **13,2 ms**, `iphone*` → 42.002 media in **104,6 ms**. |
-| *Ultimo commit* | **Scanner RAM, Timeout Video & Privacy UI** | Rilascio immediato di `thumbnailDataUrl` dopo streaming callback in `scannerEngine` (stop crescita heap GB-scale a 100k file); cleanup `clearTimeout` + guard `settled` in `metadataExtractor` e `thumbnailGenerator`; toggle `allow_cloud_metadata` in `SettingsView`; conferma rimozione elemento in `BackupPlansView`. |
+| `be31696` | **Scanner RAM, Timeout Video & Privacy UI** | Rilascio immediato di `thumbnailDataUrl` dopo streaming callback in `scannerEngine` (stop crescita heap GB-scale a 100k file); cleanup `clearTimeout` + guard `settled` in `metadataExtractor` e `thumbnailGenerator`; toggle `allow_cloud_metadata` in `SettingsView`; conferma rimozione elemento in `BackupPlansView`. |
+| `fd4f47c` | **Test Monitor USB** | Aggiornato `test_phase_14_proactive_monitor.py` con `shutil.rmtree` compatibile con `.pmm_volume_id`. |
+| `9204cde` | **Cifratura API Key a riposo** | Nuovo `backend/app/core/crypto.py` (`cryptography.fernet`, chiave `AI_ENCRYPTION_KEY` o file `0600` `.ai_secret_key`); cifratura trasparente in scrittura/lettura su `ai_settings.api_key` e migrazione automatica del DB reale (chiave esistente verificata: `enc:v1:`, decrypt OK); aggiunto `test_crypto.py`. |
+| `ecf7d42` | **Job Asincroni Backend** | Registry thread-safe `job_service.py` + endpoint `/api/v1/jobs` (`GET ''`, `GET '/{id}'`, `POST '/{id}/cancel'`); varianti asincrone `/settings/storage/compact/async` e `/settings/maintenance/geotag-backfill/async`; aggiunto `test_jobs.py`. |
+| `f1b1427` | **Restore SQLite & Alembic** | `POST /api/v1/settings/backup/db/restore` (owner+loopback, verifica magic header SQLite, `PRAGMA integrity_check`, tabelle core e backup `.bak` di sicurezza); inizializzato **Alembic** (`alembic.ini`, `env.py`, `0001_baseline`) con DB reale stampato; aggiunto `test_db_restore.py`. |
+| `f29c531` | **Colonne Denormalizzate `media` con Trigger** | Colonne indicizzate `copies_count` e `distinct_sources_count` (`ix_media_user_protection`) sincronizzate da trigger `INSERT`/`UPDATE`/`DELETE` su `files`; eliminata `prot_global` da `list_user_media`. Benchmark reale su **104.113 media / 203.392 file**: aggregato protezione **7,1 ms**, pagina da 60 item **0,2 ms**. |
+| `b863918` | **Web Worker SHA-256** | Hashing streaming off-main-thread in `hashWorker.ts` (`18,96 kB` chunk dedicato Vite) con pool round-robin (fino a 4 thread) e fallback automatico; diagnostica `SettingsView` aggiornata dinamicamente. |
+| `e15f43c` | **UI Primitives, Job UI, Restore UI & Launcher Win/Linux** | `ConfirmProvider`/`useConfirm()`/`usePrompt()`, `EmptyState`, `SkeletonGrid`, `VirtualRows`; barra progresso live `scaleX` + Annulla e upload ripristino `.db` in `SettingsView`; rimossi `window.confirm`/`prompt` in `LibraryView`, `BackupPlansView`, `TrashView`; `formatBytes` condiviso; launcher sicuri `start_pmm.sh` (Linux) e `start_pmm.bat` (Windows). |
+| *Ultimo commit* | **Zero dialoghi nativi residui & Closeout** | Sostituiti gli ultimi `window.confirm` in `AlbumsView`, `SourcesView`, `DuplicatesView` e `MediaDetailModal` (totale `window.confirm`/`window.prompt`/`window.alert` = **0** in tutto `frontend/src`!) e documentazione finale aggiornata. |
 
 ---
 
@@ -37,7 +45,8 @@ Questo documento traccia tutte le modifiche applicate a seguito dell'audit compl
 | `ALLOWED_SOURCE_ROOTS` | *(vuoto: blocca dir di sistema)* | es. `/media/photos,/media/backup` | Allowlist rigida per `browse/filesystem` e `root_path` fonti |
 | `ALLOWED_OLLAMA_HOSTS` | `localhost,127.0.0.1,::1` | esplicito | Prevenzione SSRF per Ollama |
 | `ADMIN_EMAIL` | *(primo utente creato)* | email owner | Identifica l'amministratore per backup DB e browse FS host |
-| `PMM_HOST` / `PMM_PORT` | `127.0.0.1` / `8000` | — | Override bind launcher macOS |
+| `AI_ENCRYPTION_KEY` | auto-generata in `<STORAGE_DIR>/.ai_secret_key` (`0600`) | Consigliata in prod (Fernet key) | Cifratura a riposo `ai_settings.api_key` |
+| `PMM_HOST` / `PMM_PORT` | `127.0.0.1` / `8000` | — | Override bind launcher macOS/Linux/Windows |
 
 ---
 
@@ -49,9 +58,12 @@ Questo documento traccia tutte le modifiche applicate a seguito dell'audit compl
 
 ---
 
-## Backlog Strategico Residuo (Lungo Termine)
+## Evoluzioni Architetturali Opzionali (Cicli Futuri)
 
-- **Sicurezza:** cifratura `ai_settings.api_key` a riposo (Fernet / macOS Keychain).
-- **Scala estrema (250k–1M media):** colonne denormalizzate `copies_count`/`distinct_sources_count` al posto di `prot_global`, background job asincroni con barra progresso e cancellazione per `compact`/`backup-copy`/`geotag-backfill`.
-- **Frontend architetturale:** virtualizzazione liste/griglie (`@tanstack/react-virtual`), Web Worker pool + `OffscreenCanvas` nello scanner browser, adozione estesa di `<Modal>` per sostituire i `window.confirm`/`prompt`, unificazione dei due Cestini e delle due Guide, decomposizione dei 5 componenti monolitici e migrazione progressiva degli inline style a token CSS.
-- **Portabilità & dati:** migrazioni reali con **Alembic**, export/import completo (DB + miniature), e pacchetto desktop (es. Tauri) o immagine Docker NAS con `ffmpeg`/`pillow-heif`.
+Tutti i blocchi operativi di sicurezza, prestazioni/scalabilità (FTS5, trigger denormalizzati, banding dHash, Web Worker SHA-256, job asincroni, cache LRU), portabilità (macOS/Linux/Windows, PWA, Docker, NFC, `.pmm_volume_id`, Alembic, backup+restore DB) e UX/accessibilità core (hash router, `Modal`, `ConfirmDialog`, `ToastContext`, `Sidebar` raggruppata, swipe touch, lazy/decoding, zero dialoghi nativi) sono completati e verificati.
+
+Possibili refactoring estetici/manutentivi futuri:
+- Decomposizione dei 5 file TSX più grandi (`DuplicatesView`, `LibraryView`, `SourcesView`, `SettingsView`, `MediaDetailModal`) e migrazione progressiva degli inline style a classi CSS.
+- Unificazione ulteriore dei due flussi di Cestino e delle due Guide.
+- Applicazione estesa di `VirtualRows` alle tabelle molto lunghe e adozione esterna di `ffmpeg`/`ffprobe`, `pillow-heif`, `rawpy` su host Linux/Windows/NAS.
+- Valutazione di un wrapper desktop nativo (es. Tauri) se si vuole distribuire PMM senza Terminale/Python locale.
