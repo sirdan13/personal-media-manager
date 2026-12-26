@@ -33,11 +33,10 @@ type SettingsTab = 'all' | 'profile' | 'ai' | 'storage' | 'maintenance' | 'syste
 
 const GEMINI_KNOWN_MODELS: AIModelItem[] = [
   { id: 'auto', display_name: 'Automatico (Scelta ottimale con fallback intelligente)' },
-  { id: 'gemini-1.5-flash', display_name: 'gemini-1.5-flash (Alta disponibilità, consigliato)' },
-  { id: 'gemini-2.0-flash', display_name: 'gemini-2.0-flash' },
-  { id: 'gemini-3.8-flash', display_name: 'gemini-3.8-flash' },
+  { id: 'gemini-2.0-flash', display_name: 'gemini-2.0-flash (Consigliato)' },
+  { id: 'gemini-2.0-flash-lite', display_name: 'gemini-2.0-flash-lite (Leggero)' },
+  { id: 'gemini-1.5-flash', display_name: 'gemini-1.5-flash (Alta disponibilità)' },
   { id: 'gemini-1.5-pro', display_name: 'gemini-1.5-pro' },
-  { id: 'gemini-2.0-flash-lite', display_name: 'gemini-2.0-flash-lite' },
 ];
 
 const OLLAMA_KNOWN_MODELS: AIModelItem[] = [
@@ -220,7 +219,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
     try {
       const res = await ApiClient.compactStorage();
       const savedMb = (res.saved_bytes / (1024 * 1024)).toFixed(2);
-      const msg = `Ricompatte con successo ${res.compacted_count} miniature! Risparmio: ${savedMb} MB.`;
+      const msg = `Ricompattate con successo ${res.compacted_count} miniature! Risparmio: ${savedMb} MB.`;
       setCompactResult(msg);
       toast.success(msg);
       await loadStorageStats();
@@ -567,7 +566,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
                   <label style={{ display: 'block', color: '#cbd5e1', fontSize: '12px', fontWeight: 600, marginBottom: '8px' }}>
                     Seleziona Motore di Intelligenza Artificiale:
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+                  <div className="settings-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
                     {/* None Card */}
                     <button
                       type="button"
@@ -874,7 +873,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
                         : (aiSettings.model_vision || '');
 
                       return (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '14px' }}>
+                        <div className="settings-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '14px' }}>
                           <div>
                             <label style={{ display: 'block', color: '#94a3b8', fontSize: '11px', marginBottom: '6px' }}>
                               Modello Testo (Album & Consulente)
@@ -1077,7 +1076,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
 
             {/* Storage Metric KPI Cards */}
             {storageStats && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
+              <div className="settings-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
                 <div style={{
                   background: '#0f172a',
                   padding: '14px 16px',
@@ -1125,7 +1124,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
               <label style={{ color: '#cbd5e1', fontSize: '12px', fontWeight: 600 }}>
                 Profilo di Compressione per le Nuove Scansioni:
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+              <div className="settings-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
                 {[
                   { key: 'compact', label: 'Compressione Massima', desc: '240px · Qualità 55 (~6 KB/foto)' },
                   { key: 'balanced', label: 'Bilanciata (Consigliato)', desc: '320px · Qualità 65 (~11 KB/foto)' },
@@ -1270,7 +1269,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
             </div>
 
             {/* 3 Perfectly Symmetric Maintenance Tool Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
+            <div className="settings-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
               {/* Tool 1: DB Backup */}
               <div style={{
                 background: '#0f172a',
@@ -1492,8 +1491,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
                     </strong>
                   </div>
                   <div style={{ background: '#0f172a', padding: '12px 14px', borderRadius: '10px', border: '1px solid #334155' }}>
-                    <span style={{ color: '#94a3b8', display: 'block', fontSize: '11px' }}>Web Workers Concorrenti</span>
-                    <strong style={{ color: '#22c55e' }}>Attivi (Multi-thread)</strong>
+                    <span style={{ color: '#94a3b8', display: 'block', fontSize: '12px' }}>Scanner Browser</span>
+                    <strong style={{ color: '#f59e0b' }}>Main Thread (Chunked WASM)</strong>
                   </div>
                 </>
               )}

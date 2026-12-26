@@ -2,6 +2,11 @@ const API_BASE = '/api/v1';
 
 export class ApiClient {
   private static token: string | null = localStorage.getItem('pmm_token');
+  private static onUnauthorized: (() => void) | null = null;
+
+  public static setOnUnauthorized(handler: (() => void) | null) {
+    this.onUnauthorized = handler;
+  }
 
   public static setToken(token: string | null) {
     this.token = token;
@@ -31,8 +36,13 @@ export class ApiClient {
     });
 
     if (!response.ok) {
+      if (response.status === 401 && !endpoint.startsWith('/auth/login') && !endpoint.startsWith('/auth/register')) {
+        this.setToken(null);
+        this.onUnauthorized?.();
+        throw new Error('Sessione scaduta o non valida. Effettua nuovamente l’accesso.');
+      }
       const errorData = await response.json().catch(() => ({ detail: response.statusText }));
-      throw new Error(errorData.detail || `Request failed with status ${response.status}`);
+      throw new Error(errorData.detail || `Errore richiesta (HTTP ${response.status})`);
     }
 
     if (response.status === 204) {
@@ -40,6 +50,20 @@ export class ApiClient {
     }
     const text = await response.text();
     return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  public static async logout(): Promise<void> {
+    if (this.token) {
+      try {
+        await fetch(`${API_BASE}/auth/logout`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${this.token}` }
+        });
+      } catch {
+        // Ignore network errors during logout
+      }
+    }
+    this.setToken(null);
   }
 
   // Auth
@@ -588,9 +612,7 @@ export class ApiClient {
   }
 
   public static getBackupGapExportUrl(primarySourceId: string, backupSourceId: string, format: 'csv' | 'json' | 'rsync_txt', onlyFavorites = false): string {
-    const token = this.getToken();
-    const authQuery = token ? `&token=${encodeURIComponent(token)}` : '';
-    return `${API_BASE}/duplicates/backup-gap?primary_source_id=${encodeURIComponent(primarySourceId)}&backup_source_id=${encodeURIComponent(backupSourceId)}&export_format=${format}&only_favorites=${onlyFavorites}${authQuery}`;
+    return `${API_BASE}/duplicates/backup-gap?primary_source_id=${encodeURIComponent(primarySourceId)}&backup_source_id=${encodeURIComponent(backupSourceId)}&export_format=${format}&only_favorites=${onlyFavorites}`;
   }
 
   public static async getSimilarPhotos(maxDistance = 6, maxTimeDiffHours?: number) {
@@ -680,15 +702,30 @@ export class ApiClient {
     mode: 'all' | 'intra_source' | 'multi_source' = 'all',
     sortBy: string = 'size_desc'
   ): string {
-    const token = this.getToken();
     let url = `${API_BASE}/duplicates/export?format=${format}&mode=${mode}&sort_by=${encodeURIComponent(sortBy)}`;
     if (preferredSourceId) {
       url += `&preferred_source_id=${encodeURIComponent(preferredSourceId)}`;
     }
-    if (token) {
-      url += `&token=${encodeURIComponent(token)}`;
-    }
     return url;
+  }
+
+  public static async downloadMediaFile(mediaId: string, filename: string): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+    const res = await fetch(`${API_BASE}/media/${encodeURIComponent(mediaId)}/stream?download=true`, { headers });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.detail || `Download fallito (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || `media_${mediaId.slice(0, 8)}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
   }
 
   public static getThumbnailUrl(mediaId: string): string {
@@ -742,8 +779,7 @@ export class ApiClient {
   }
 
   public static getDatabaseBackupUrl(): string {
-    const token = this.getToken();
-    return `${API_BASE}/settings/backup/db${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    return `${API_BASE}/settings/backup/db`;
   }
 
   public static async downloadDatabaseBackup(): Promise<void> {

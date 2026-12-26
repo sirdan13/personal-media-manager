@@ -47,15 +47,23 @@ export const ScansView: React.FC<ScansViewProps> = ({ selectedSourceForScan, onS
     loadSources();
   }, []);
 
-  // Poll active server scan job if running
+  // Poll active server scan job if running (keyed on job ID to avoid recreating interval every tick)
+  const activeServerScanId = activeServerScanJob?.id;
   useEffect(() => {
-    if (!activeServerScanJob) return;
+    if (!activeServerScanId) return;
     const interval = setInterval(async () => {
       try {
-        const job = await ApiClient.getScanStatus(activeServerScanJob.id);
+        const job = await ApiClient.getScanStatus(activeServerScanId);
         if (job.status !== 'running') {
           setActiveServerScanJob(null);
           await loadHistory();
+          if (job.status === 'completed') {
+            toast.success(`Scansione completata: ${job.total_files_processed ?? 0} file elaborati.`);
+          } else if (job.status === 'failed') {
+            toast.error(`Scansione fallita: ${job.error_message || 'errore sconosciuto'}`);
+          } else {
+            toast.info('Scansione annullata.');
+          }
           if (onScanCompleted) onScanCompleted();
         } else {
           setActiveServerScanJob(job);
@@ -65,7 +73,7 @@ export const ScansView: React.FC<ScansViewProps> = ({ selectedSourceForScan, onS
       }
     }, 1500);
     return () => clearInterval(interval);
-  }, [activeServerScanJob]);
+  }, [activeServerScanId]);
 
   useEffect(() => {
     if (selectedSourceForScan) {
@@ -168,6 +176,7 @@ export const ScansView: React.FC<ScansViewProps> = ({ selectedSourceForScan, onS
             );
           } catch (err) {
             console.error('Batch upload error:', err);
+            toast.error(`Errore invio batch: ${(err as Error).message}`);
           }
         });
       };
@@ -247,6 +256,7 @@ export const ScansView: React.FC<ScansViewProps> = ({ selectedSourceForScan, onS
       }
     } catch (err) {
       console.error('Scan failed:', err);
+      toast.error(`Scansione browser fallita: ${(err as Error).message}`);
     } finally {
       setIsScanning(false);
     }

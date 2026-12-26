@@ -878,7 +878,7 @@ export const BrowseView: React.FC = () => {
           Nessuna fonte indicizzata trovata. Aggiungi e scansiona un disco in <strong>Fonti & Dischi</strong>.
         </div>
       ) : (
-        <div style={{
+        <div className="browse-split-grid" style={{
           display: 'grid',
           gridTemplateColumns: splitMode ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
           gap: '16px',

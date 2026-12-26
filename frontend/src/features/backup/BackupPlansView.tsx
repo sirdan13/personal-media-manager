@@ -268,7 +268,7 @@ export const BackupPlansView: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: '270px minmax(0, 1fr)', gap: '18px', alignItems: 'start', width: '100%', maxWidth: '100%' }}>
+        <div className="backup-plans-split" style={{ display: 'grid', gridTemplateColumns: '270px minmax(0, 1fr)', gap: '18px', alignItems: 'start', width: '100%', maxWidth: '100%' }}>
           {/* Left column: Plans list */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
             {plans.map((p) => {

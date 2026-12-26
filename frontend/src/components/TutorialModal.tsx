@@ -180,7 +180,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ isOpen, onClose })
               <div style={{ fontWeight: 600, color: '#f59e0b', marginBottom: '6px' }}>Account Demo</div>
               <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: '#94a3b8' }}>
                 <li>Utile per fare un test immediato con 1 clic senza compilare form.</li>
-                <li>Credenziali preimpostate: <code>demo@example.com</code> / <code>demo123456</code>.</li>
+                <li>Credenziali preimpostate: <code>demo@example.com</code> / <code>DemoUser123!</code>.</li>
                 <li>Puoi disconnetterti in qualunque momento dalla Sidebar in basso a sinistra e creare il tuo account personale!</li>
               </ul>
             </div>

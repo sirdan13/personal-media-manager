@@ -470,12 +470,20 @@ export const DuplicatesView: React.FC = () => {
       if (mode === 'intra_source') {
         const autoTrash = new Set<string>();
         for (const g of groups) {
-          const seenSources = new Set<string>();
+          // Group files by source and keep the shortest relative_path (consistent with getKeeperFileIdForSource)
+          const bySource = new Map<string, any[]>();
           for (const f of g.files) {
-            if (!seenSources.has(f.source_id)) {
-              seenSources.add(f.source_id);
-            } else if (f.source_status !== 'offline') {
-              autoTrash.add(f.id);
+            const arr = bySource.get(f.source_id) || [];
+            arr.push(f);
+            bySource.set(f.source_id, arr);
+          }
+          for (const [sourceId, filesOnSource] of bySource.entries()) {
+            if (filesOnSource.length < 2) continue;
+            const keeperId = getKeeperFileIdForSource(g, sourceId);
+            for (const f of filesOnSource) {
+              if (f.id !== keeperId && f.source_status !== 'offline') {
+                autoTrash.add(f.id);
+              }
             }
           }
         }
@@ -579,6 +587,10 @@ export const DuplicatesView: React.FC = () => {
           Authorization: `Bearer ${ApiClient.getToken()}`
         }
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Export fallito (HTTP ${res.status})`);
+      }
       const blob = await res.blob();
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -587,8 +599,9 @@ export const DuplicatesView: React.FC = () => {
       document.body.appendChild(a);
       a.click();
       a.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 1000);
     } catch (err) {
-      console.error('Export error:', err);
+      toast.error((err as Error).message || 'Errore durante l’esportazione.');
     }
   };
 
@@ -777,9 +790,11 @@ export const DuplicatesView: React.FC = () => {
 
   const handleRestoreFiles = async (fileIds: string[]) => {
     if (!fileIds || fileIds.length === 0) return;
-    const nextRestoring = new Set(restoringFileIds);
-    fileIds.forEach((id) => nextRestoring.add(id));
-    setRestoringFileIds(nextRestoring);
+    setRestoringFileIds((prev) => {
+      const next = new Set(prev);
+      fileIds.forEach((id) => next.add(id));
+      return next;
+    });
 
     try {
       const res = await ApiClient.restoreTrashedFiles(fileIds);
@@ -793,9 +808,11 @@ export const DuplicatesView: React.FC = () => {
       console.error('Error restoring files:', err);
       toast.error(err?.message || 'Errore durante il ripristino del file.');
     } finally {
-      const updatedRestoring = new Set(restoringFileIds);
-      fileIds.forEach((id) => updatedRestoring.delete(id));
-      setRestoringFileIds(updatedRestoring);
+      setRestoringFileIds((prev) => {
+        const next = new Set(prev);
+        fileIds.forEach((id) => next.delete(id));
+        return next;
+      });
     }
   };
 
@@ -843,6 +860,10 @@ export const DuplicatesView: React.FC = () => {
           Authorization: `Bearer ${ApiClient.getToken()}`
         }
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || `Export mancanti fallito (HTTP ${res.status})`);
+      }
       const blob = await res.blob();
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -852,8 +873,9 @@ export const DuplicatesView: React.FC = () => {
       document.body.appendChild(a);
       a.click();
       a.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 1000);
     } catch (err) {
-      console.error('Export gap error:', err);
+      toast.error((err as Error).message || 'Errore durante l’esportazione backup gap.');
     }
   };
 
@@ -1312,7 +1334,11 @@ export const DuplicatesView: React.FC = () => {
             {/* Left: Counter, Source Filter, Sort Filter */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <div style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 500, marginRight: '4px' }}>
-                <strong style={{ color: '#f8fafc' }}>{displayedDuplicateGroups.length}</strong> di {summary?.intra_source_groups ?? duplicateGroups.length} gruppi
+                <strong style={{ color: '#f8fafc' }}>{displayedDuplicateGroups.length}</strong> di{' '}
+                {activeTab === 'multi_source'
+                  ? (summary?.healthy_multi_source_groups ?? duplicateGroups.length)
+                  : (summary?.intra_source_groups ?? duplicateGroups.length)}{' '}
+                gruppi
               </div>
 
               {sources.length > 0 && (
@@ -1713,7 +1739,9 @@ export const DuplicatesView: React.FC = () => {
                         {group.has_thumbnail ? (
                           <img
                             src={ApiClient.getThumbnailUrl(group.media_id)}
-                            alt="Thumbnail"
+                            alt="Anteprima media duplicato"
+                            loading="lazy"
+                            decoding="async"
                             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                           />
                         ) : (
@@ -1771,6 +1799,7 @@ export const DuplicatesView: React.FC = () => {
                           return (
                             <div
                               key={file.id}
+                              className="duplicates-file-row"
                               style={{
                                 display: 'grid',
                                 gridTemplateColumns: '24px 1fr 120px 75px 80px 105px',
@@ -2033,8 +2062,12 @@ export const DuplicatesView: React.FC = () => {
                 );
               })}
 
+              {duplicateGroups.length < (activeTab === 'multi_source'
+                ? (summary?.healthy_multi_source_groups ?? Infinity)
+                : (summary?.intra_source_groups ?? Infinity)) && (
               <div style={{ display: 'flex', justifyContent: 'center', marginTop: '12px' }}>
                 <button
+                  type="button"
                   onClick={handleLoadMore}
                   disabled={loadingMore}
                   style={{
@@ -2051,6 +2084,7 @@ export const DuplicatesView: React.FC = () => {
                   {loadingMore ? 'Caricamento...' : 'Carica altri gruppi (+50)'}
                 </button>
               </div>
+              )}
             </div>
           )}
         </div>

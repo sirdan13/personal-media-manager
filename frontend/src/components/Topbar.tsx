@@ -51,14 +51,19 @@ export const Topbar: React.FC<TopbarProps> = ({
       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
         {onToggleMobileSidebar && (
           <button
+            type="button"
+            aria-label="Apri menu di navigazione"
             onClick={onToggleMobileSidebar}
             style={{
               background: 'transparent',
               border: 'none',
               color: '#94a3b8',
-              padding: '6px',
+              padding: '8px',
+              minWidth: '40px',
+              minHeight: '40px',
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'center',
               cursor: 'pointer'
             }}
             className="mobile-menu-btn"
@@ -74,6 +79,7 @@ export const Topbar: React.FC<TopbarProps> = ({
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         {onOpenTutorial && (
           <button
+            type="button"
             onClick={onOpenTutorial}
             className="topbar-btn"
             style={{

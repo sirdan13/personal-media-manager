@@ -49,6 +49,11 @@ export const TrashView: React.FC = () => {
     loadTrash();
   }, []);
 
+  // Avoid batch actions targeting rows hidden by changed filters/search
+  useEffect(() => {
+    setSelectedFileIds(new Set());
+  }, [selectedSourceId, extFilter, statusFilter, searchTerm]);
+
   const formatBytes = (bytes?: number) => {
     if (!bytes || bytes === 0) return '0 B';
     const k = 1024;
@@ -716,6 +721,8 @@ export const TrashView: React.FC = () => {
                           <img
                             src={ApiClient.getThumbnailUrl(item.media_id)}
                             alt={item.filename}
+                            loading="lazy"
+                            decoding="async"
                             style={{ width: '36px', height: '36px', objectFit: 'cover', borderRadius: '6px', background: '#0f172a' }}
                           />
                         ) : (

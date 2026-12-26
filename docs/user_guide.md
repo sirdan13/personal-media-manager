@@ -31,7 +31,7 @@ docker compose up -d --build
 ## 2. Primo Accesso e Account
 
 Alla prima apertura viene mostrata la schermata di login/registrazione (`AuthModal`):
-- Puoi registrare un nuovo account locale oppure usare il pulsante rapido **"Usa Account Demo"** (`demo@example.com` / `demo123456`).
+- Puoi registrare un nuovo account locale oppure usare il pulsante rapido **"Usa Account Demo"** (`demo@example.com` / `DemoUser123!`).
 - Ogni utente ha un catalogo completamente isolato (fonti, media, album, tag, impostazioni AI).
 
 ---

@@ -178,10 +178,14 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName)) {
+      if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'VIDEO', 'AUDIO', 'A'].includes(target?.tagName)) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onClose();
+        }
         return;
       }
-      if (e.key === 'Escape' || e.key === ' ') {
+      if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
       } else if (e.key === 'ArrowLeft') {
@@ -684,10 +688,12 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                       {loadHd ? 'HD Attivo (1920px)' : 'Carica HD'}
                     </button>
                   )}
-                  <a
-                    href={ApiClient.getMediaDownloadUrl(data.id)}
-                    target="_blank"
-                    rel="noreferrer"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      ApiClient.downloadMediaFile(data.id, data.files?.[0]?.filename || `media_${data.id.slice(0, 8)}`)
+                        .catch((err) => toast.error((err as Error).message));
+                    }}
                     style={{
                       background: 'rgba(15, 23, 42, 0.85)',
                       border: '1px solid #334155',
@@ -706,7 +712,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                   >
                     <Download size={13} color="#38bdf8" />
                     Scarica
-                  </a>
+                  </button>
                   {targetVideoMediaId && (
                     <button
                       onClick={() => { setStreamError(null); setIsPlayingVideo(true); }}
@@ -741,12 +747,14 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                 <div>Miniatura non generata sul server</div>
                 {data?.id && (
                   <div style={{ marginTop: '12px', display: 'flex', gap: '8px', justifyContent: 'center' }}>
-                    <a
-                      href={ApiClient.getMediaDownloadUrl(data.id)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        ApiClient.downloadMediaFile(data.id, data.files?.[0]?.filename || `media_${data.id.slice(0, 8)}`)
+                          .catch((err) => toast.error((err as Error).message));
+                      }}
                       style={{
-                        background: '#0284c7',
+                        background: '#0369a1',
                         color: 'white',
                         border: 'none',
                         borderRadius: '6px',
@@ -761,7 +769,7 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                       }}
                     >
                       <Download size={14} /> Scarica Originale
-                    </a>
+                    </button>
                     {targetVideoMediaId && (
                       <button
                         onClick={() => { setStreamError(null); setIsPlayingVideo(true); }}

@@ -120,7 +120,7 @@ cd frontend
 npm install
 npm run dev
 ```
-La Web App sarà disponibile su `http://localhost:5173`. È possibile effettuare il login con il pulsante rapido **"Usa Account Demo"** (`demo@example.com` / `demo123456`).
+La Web App sarà disponibile su `http://localhost:8000` (modalità self-contained) oppure `http://localhost:5173` (sviluppo). È possibile effettuare il login con il pulsante rapido **"Usa Account Demo"** (`demo@example.com` / `DemoUser123!`).
 
 ---
 

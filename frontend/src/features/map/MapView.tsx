@@ -7,11 +7,7 @@ import { MediaDetailModal } from '../library/MediaDetailModal';
 
 // Fix default marker icon issues in Vite/bundlers
 delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png',
-  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png',
-  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
-});
+// Custom divIcons are used for all map markers; avoid external unpinned CDN assets.
 
 interface MapMediaItem {
   id: string;
@@ -170,7 +166,7 @@ export const MapView: React.FC<MapViewProps> = ({ onNavigateToLocation }) => {
               overflow: hidden;
               cursor: pointer;
             ">
-              ${thumbUrl ? `<img src="${thumbUrl}" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.5;" />` : ''}
+              ${thumbUrl ? `<img src="${thumbUrl}" alt="${escapeHtml(count + ' foto in quest’area')}" loading="lazy" decoding="async" style="position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.5;" />` : ''}
               <span style="position: relative; z-index: 2; text-shadow: 0 1px 3px rgba(0,0,0,0.85);">${count}</span>
             </div>
           `;
@@ -216,7 +212,7 @@ export const MapView: React.FC<MapViewProps> = ({ onNavigateToLocation }) => {
               overflow: hidden;
               cursor: pointer;
             ">
-              ${thumbUrl ? `<img src="${thumbUrl}" style="width: 100%; height: 100%; object-fit: cover;" />` : `<div style="width: 100%; height: 100%; background: #0284c7; display: flex; align-items: center; justify-content: center; color: white;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></div>`}
+              ${thumbUrl ? `<img src="${thumbUrl}" alt="${escapeHtml(item.primary_filename || 'Foto geolocalizzata')}" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: cover;" />` : `<div style="width: 100%; height: 100%; background: #0284c7; display: flex; align-items: center; justify-content: center; color: white;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></div>`}
             </div>
           `;
           const icon = L.divIcon({

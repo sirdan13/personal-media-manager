@@ -170,8 +170,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     max_size_mb: maxSizeMb !== '' && !Number.isNaN(Number(maxSizeMb)) ? Number(maxSizeMb) : undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
-    has_gps: hasGps || undefined,
+    has_gps: hasGps === 'yes' ? true : hasGps === 'no' ? false : undefined,
     is_live_photo: onlyLivePhotos ? true : undefined,
+    lat_min: geoFilter?.latMin,
+    lat_max: geoFilter?.latMax,
+    lon_min: geoFilter?.lonMin,
+    lon_max: geoFilter?.lonMax,
     sort_by: sortBy || undefined
   });
 
@@ -3131,7 +3135,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             inset: 0,
             background: 'rgba(2, 6, 23, 0.78)',
             backdropFilter: 'blur(4px)',
-            zIndex: 300,
+            zIndex: 1050,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -3393,6 +3397,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                           .replace('{yyyy}', yyyy)
                           .replace('{mm}', mm)
                           .replace('{dd}', dd)
+                          .replace('{make}', (ex as any).camera_make || 'Sconosciuto')
                           .replace('{filename}', ex.filename);
                         const fullPreview = newPlanSubfolder.trim()
                           ? `${newPlanSubfolder.trim().replace(/^\/+|\/+$/g, '')}/${rendered}`

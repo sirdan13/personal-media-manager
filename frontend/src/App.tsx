@@ -1,23 +1,24 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { ApiClient } from './services/api';
 import { useToast } from './context/ToastContext';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
 import { AuthModal } from './features/auth/AuthModal';
-import { DashboardView } from './features/dashboard/DashboardView';
-import { LibraryView } from './features/library/LibraryView';
-import { DuplicatesView } from './features/duplicates/DuplicatesView';
-import { SourcesView } from './features/sources/SourcesView';
-import { ScansView } from './features/scans/ScansView';
-import { SettingsView } from './features/settings/SettingsView';
-import { MapView } from './features/map/MapView';
-import { AlbumsView } from './features/albums/AlbumsView';
-import { TrashView } from './features/trash/TrashView';
-import { BackupPlansView } from './features/backup/BackupPlansView';
-import { BrowseView } from './features/browse/BrowseView';
-import { TutorialView } from './features/tutorial/TutorialView';
 import { TutorialModal } from './components/TutorialModal';
-import { Grid, Heart, MapPin, LayoutDashboard } from 'lucide-react';
+import { Grid, Heart, MapPin, Menu } from 'lucide-react';
+
+const DashboardView = lazy(() => import('./features/dashboard/DashboardView').then(m => ({ default: m.DashboardView })));
+const LibraryView = lazy(() => import('./features/library/LibraryView').then(m => ({ default: m.LibraryView })));
+const DuplicatesView = lazy(() => import('./features/duplicates/DuplicatesView').then(m => ({ default: m.DuplicatesView })));
+const SourcesView = lazy(() => import('./features/sources/SourcesView').then(m => ({ default: m.SourcesView })));
+const ScansView = lazy(() => import('./features/scans/ScansView').then(m => ({ default: m.ScansView })));
+const SettingsView = lazy(() => import('./features/settings/SettingsView').then(m => ({ default: m.SettingsView })));
+const MapView = lazy(() => import('./features/map/MapView').then(m => ({ default: m.MapView })));
+const AlbumsView = lazy(() => import('./features/albums/AlbumsView').then(m => ({ default: m.AlbumsView })));
+const TrashView = lazy(() => import('./features/trash/TrashView').then(m => ({ default: m.TrashView })));
+const BackupPlansView = lazy(() => import('./features/backup/BackupPlansView').then(m => ({ default: m.BackupPlansView })));
+const BrowseView = lazy(() => import('./features/browse/BrowseView').then(m => ({ default: m.BrowseView })));
+const TutorialView = lazy(() => import('./features/tutorial/TutorialView').then(m => ({ default: m.TutorialView })));
 
 export const App: React.FC = () => {
   const { toast } = useToast();
@@ -32,6 +33,15 @@ export const App: React.FC = () => {
   const [geoFilter, setGeoFilter] = useState<{ latMin: number; latMax: number; lonMin: number; lonMax: number; label?: string } | null>(null);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [initializing, setInitializing] = useState(true);
+
+  // Global 401 handler -> prompt re-authentication cleanly
+  useEffect(() => {
+    ApiClient.setOnUnauthorized(() => {
+      setCurrentUser(null);
+      setIsAuthModalOpen(true);
+    });
+    return () => ApiClient.setOnUnauthorized(null);
+  }, []);
 
   // Check login on load
   useEffect(() => {
@@ -67,6 +77,7 @@ export const App: React.FC = () => {
       .catch(() => {});
 
     const interval = setInterval(async () => {
+      if (document.hidden) return;
       try {
         const res = await ApiClient.getSourceEvents(lastProactiveEventIdRef.current);
         if (cancelled || !res.events || res.events.length === 0) return;
@@ -74,8 +85,8 @@ export const App: React.FC = () => {
         for (const ev of res.events) {
           if (ev.event_type === 'disk_connected') {
             toast.success(ev.message);
-          } else if (ev.event_type === 'external_changes_detected') {
-            toast.info(ev.message);
+          } else if (ev.event_type === 'disk_disconnected') {
+            toast.error(ev.message);
           } else {
             toast.info(ev.message);
           }
@@ -83,7 +94,7 @@ export const App: React.FC = () => {
       } catch {
         // Ignore transient network errors during polling
       }
-    }, 15000);
+    }, 30000);
 
     return () => {
       cancelled = true;
@@ -92,7 +103,7 @@ export const App: React.FC = () => {
   }, [currentUser]);
 
   const handleLogout = () => {
-    ApiClient.setToken(null);
+    void ApiClient.logout();
     setCurrentUser(null);
     setIsAuthModalOpen(true);
   };
@@ -162,6 +173,11 @@ export const App: React.FC = () => {
         />
 
         <main className="main-content-layout" style={{ flex: 1, padding: '32px', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+          <Suspense fallback={
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '240px', color: '#94a3b8', fontSize: '14px' }}>
+              Caricamento sezione...
+            </div>
+          }>
           {currentTab === 'dashboard' && (
             <DashboardView
               key={currentUser?.id || 'anon'}
@@ -173,7 +189,8 @@ export const App: React.FC = () => {
 
           {(currentTab === 'library' || currentTab === 'photos' || currentTab === 'videos') && (
             <LibraryView
-              initialType="all"
+              key={currentTab}
+              initialType={currentTab === 'videos' ? 'video' : currentTab === 'photos' ? 'image' : 'all'}
               initialGeoFilter={geoFilter}
               initialAlbumId={selectedAlbumId}
               initialTagId={selectedTagId}
@@ -251,6 +268,7 @@ export const App: React.FC = () => {
           {currentTab === 'settings' && (
             <SettingsView currentUser={currentUser} />
           )}
+          </Suspense>
         </main>
       </div>
 
@@ -270,6 +288,7 @@ export const App: React.FC = () => {
         paddingBottom: 'env(safe-area-inset-bottom)'
       }}>
         <button
+          type="button"
           onClick={() => setCurrentTab('library')}
           style={{
             background: 'transparent',
@@ -278,9 +297,12 @@ export const App: React.FC = () => {
             flexDirection: 'column',
             alignItems: 'center',
             gap: '3px',
-            color: currentTab === 'library' || currentTab === 'photos' ? '#38bdf8' : '#94a3b8',
-            fontSize: '11px',
-            fontWeight: 600
+            color: currentTab === 'library' || currentTab === 'photos' || currentTab === 'videos' ? '#38bdf8' : '#94a3b8',
+            fontSize: '12px',
+            fontWeight: 600,
+            minWidth: '56px',
+            minHeight: '44px',
+            justifyContent: 'center'
           }}
         >
           <Grid size={18} />
@@ -288,6 +310,7 @@ export const App: React.FC = () => {
         </button>
 
         <button
+          type="button"
           onClick={() => setCurrentTab('favorites')}
           style={{
             background: 'transparent',
@@ -297,8 +320,11 @@ export const App: React.FC = () => {
             alignItems: 'center',
             gap: '3px',
             color: currentTab === 'favorites' ? '#f43f5e' : '#94a3b8',
-            fontSize: '11px',
-            fontWeight: 600
+            fontSize: '12px',
+            fontWeight: 600,
+            minWidth: '56px',
+            minHeight: '44px',
+            justifyContent: 'center'
           }}
         >
           <Heart size={18} fill={currentTab === 'favorites' ? '#f43f5e' : 'none'} />
@@ -306,6 +332,7 @@ export const App: React.FC = () => {
         </button>
 
         <button
+          type="button"
           onClick={() => setCurrentTab('map')}
           style={{
             background: 'transparent',
@@ -315,8 +342,11 @@ export const App: React.FC = () => {
             alignItems: 'center',
             gap: '3px',
             color: currentTab === 'map' ? '#22c55e' : '#94a3b8',
-            fontSize: '11px',
-            fontWeight: 600
+            fontSize: '12px',
+            fontWeight: 600,
+            minWidth: '56px',
+            minHeight: '44px',
+            justifyContent: 'center'
           }}
         >
           <MapPin size={18} />
@@ -324,7 +354,9 @@ export const App: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setCurrentTab('dashboard')}
+          type="button"
+          aria-label="Apri menu sezioni"
+          onClick={() => setIsMobileSidebarOpen((v) => !v)}
           style={{
             background: 'transparent',
             border: 'none',
@@ -332,13 +364,16 @@ export const App: React.FC = () => {
             flexDirection: 'column',
             alignItems: 'center',
             gap: '3px',
-            color: currentTab === 'dashboard' ? '#38bdf8' : '#94a3b8',
-            fontSize: '11px',
-            fontWeight: 600
+            color: isMobileSidebarOpen ? '#38bdf8' : '#94a3b8',
+            fontSize: '12px',
+            fontWeight: 600,
+            minWidth: '56px',
+            minHeight: '44px',
+            justifyContent: 'center'
           }}
         >
-          <LayoutDashboard size={18} />
-          Altro
+          <Menu size={18} />
+          Menu
         </button>
       </nav>
 
