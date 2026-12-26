@@ -176,6 +176,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
         model_vision: aiSettings.model_vision || null,
         ollama_base_url: ollamaUrlInput,
         allow_cloud_images: aiSettings.allow_cloud_images,
+        allow_cloud_metadata: aiSettings.allow_cloud_metadata ?? true,
         daily_request_cap: aiSettings.daily_request_cap
       };
       if (apiKeyInput.trim()) {
@@ -950,17 +951,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
                     })()}
 
                     {/* Cloud Images Checkbox */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>
-                      <input
-                        type="checkbox"
-                        id="allow_cloud_images"
-                        checked={aiSettings.allow_cloud_images}
-                        onChange={(e) => setAiSettings({ ...aiSettings, allow_cloud_images: e.target.checked })}
-                        style={{ cursor: 'pointer' }}
-                      />
-                      <label htmlFor="allow_cloud_images" style={{ fontSize: '12px', color: '#cbd5e1', cursor: 'pointer' }}>
-                        Consenti invio miniature WebP per analisi visiva avanzata (Best Shot)
-                      </label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '4px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <input
+                          type="checkbox"
+                          id="allow_cloud_metadata"
+                          checked={aiSettings.allow_cloud_metadata ?? true}
+                          onChange={(e) => setAiSettings({ ...aiSettings, allow_cloud_metadata: e.target.checked })}
+                          style={{ cursor: 'pointer' }}
+                        />
+                        <label htmlFor="allow_cloud_metadata" style={{ fontSize: '12px', color: '#cbd5e1', cursor: 'pointer' }}>
+                          Consenti invio metadati testuali (cartelle, fotocamere, luoghi) a provider AI remoti
+                        </label>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <input
+                          type="checkbox"
+                          id="allow_cloud_images"
+                          checked={aiSettings.allow_cloud_images}
+                          onChange={(e) => setAiSettings({ ...aiSettings, allow_cloud_images: e.target.checked })}
+                          style={{ cursor: 'pointer' }}
+                        />
+                        <label htmlFor="allow_cloud_images" style={{ fontSize: '12px', color: '#cbd5e1', cursor: 'pointer' }}>
+                          Consenti invio miniature WebP per analisi visiva avanzata (Best Shot)
+                        </label>
+                      </div>
                     </div>
 
                     {/* Quota & Daily Cap */}

@@ -1031,6 +1031,7 @@ export interface AISettingsData {
   api_key_from_env: boolean;
   ollama_base_url?: string | null;
   allow_cloud_images: boolean;
+  allow_cloud_metadata?: boolean;
   daily_request_cap: number;
   usage_today: {
     requests: number;
@@ -1046,6 +1047,7 @@ export interface AISettingsUpdatePayload {
   api_key?: string | null;
   ollama_base_url?: string | null;
   allow_cloud_images?: boolean;
+  allow_cloud_metadata?: boolean;
   daily_request_cap?: number;
 }
 

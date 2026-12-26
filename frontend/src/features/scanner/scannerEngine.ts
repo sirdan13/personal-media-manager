@@ -145,7 +145,6 @@ export class ScannerEngine {
 
         try {
           const result = await this.processSingleFile(item);
-          scannedFiles.push(result);
           this.stats.processed++;
           this.stats.bytesProcessed += item.file.size;
 
@@ -155,6 +154,10 @@ export class ScannerEngine {
 
           if (this.options.onFileScanned) {
             this.options.onFileScanned(result);
+            // Release base64 thumbnail payload once handed to streaming callback to prevent GB-scale heap growth
+            scannedFiles.push(result.thumbnailDataUrl ? { ...result, thumbnailDataUrl: undefined } : result);
+          } else {
+            scannedFiles.push(result);
           }
         } catch (err) {
           this.stats.failed++;

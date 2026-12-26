@@ -190,6 +190,9 @@ export const BackupPlansView: React.FC = () => {
 
   const handleRemoveItem = async (item: BackupPlanItemDetail) => {
     if (!detail) return;
+    if (!window.confirm(`Rimuovere "${item.filename}" dal piano di backup? (Il file sul disco non verrà toccato)`)) {
+      return;
+    }
     try {
       await ApiClient.removeBackupPlanItem(detail.plan.id, item.id);
       toast.success(`"${item.filename}" rimosso dal piano.`);

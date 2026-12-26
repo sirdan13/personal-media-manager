@@ -19,7 +19,10 @@ Questo documento traccia tutte le modifiche applicate a seguito dell'audit compl
 | `6f24bb0` | **Sessione cookie `HttpOnly` (stop `?token=` & `localStorage`)** | Cookie `pmm_session` (`HttpOnly; SameSite=Lax; Secure` su HTTPS) impostato su login/register e rimosso/revocato su logout; accettato da `get_current_user` e `get_current_user_from_header_or_query` insieme a Bearer header; rimossi `localStorage` JWT e `?token=` da tutti gli URL media frontend (caching pulito cross-session); `credentials: 'same-origin'` sui `fetch()` grezzi; test di regressione cookie (`29/29`). |
 | `f71ef6f` | **Scalabilità backend P1** | Banding multi-indice esatto in `dhash_service` (`4×16-bit` per `d<=3`, `8×8-bit` per `d<=7`, **recall 100%**) al posto del loop globale O(N²), filtro file attivi e chunking miniature; streaming CSV (`StreamingResponse`) in `/duplicates/export`; parametri bbox/limit su `GET /media/map`; estensioni media backend allineate (`jxl`, `flv`, `3g2`, `mts`, `m2ts`, `mpg`, `mpeg`, `vob`, `insv`); test `test_dhash_banding.py`. |
 | `6a4c16b` | **Router hash, MapView culling, Swipe & Scanner** | Hash router zero-dipendenze in `App.tsx` (`#/library`, `#/duplicates`, ecc., Back/Forward e refresh); componente `<Modal>` accessibile riusabile (`role="dialog"`, `aria-modal`, Esc, restore focus); viewport bounds culling + empty state in `MapView`; fix `createImageBitmap({ imageOrientation: 'from-image', resizeWidth })` in `thumbnailGenerator` (stop doppia rotazione e decode full-res); swipe touch in `MediaDetailModal` e `loading`/`decoding` su `BrowseView`/`BackupPlansView`. |
-| *Ultimo commit* | **PWA baseline & Docs** | `manifest.webmanifest`, `sw.js` (cache-first asset `/assets/`, network-first shell, `/api/` escluso), meta iOS/PWA in `index.html`, registrazione SW solo in produzione e aggiornamento registro remediation. |
+| `6aca601` | **PWA baseline & Docs** | `manifest.webmanifest`, `sw.js` (cache-first asset `/assets/`, network-first shell, `/api/` escluso), meta iOS/PWA in `index.html`, registrazione SW solo in produzione e aggiornamento registro remediation. |
+| `4692bfe` | **Identità dischi & Privacy AI** | Marker `.pmm_volume_id` (`O_NOFOLLOW`, innocuo su mount read-only) in `Source.persistent_identifier` con blocco anti-scambio disco in `quick_verify_sources`; colonna/migrazione `allow_cloud_metadata` su `ai_settings` (Gemini & Ollama remoti); difesa da prompt injection indiretto nei system prompt AI; `test_volume_and_privacy.py`. |
+| `0616a79` | **Indice Full-Text SQLite FTS5** | Tabella virtuale `files_fts` (`unicode61 remove_diacritics 2`) con trigger `INSERT`/`UPDATE`/`DELETE` indicizzati su `files.rowid` (`O(log N)`) su filename, path, estensione, EXIF make/model/lens, luogo e `YYYY-MM`; attivo su `list_user_media` con fallback `ILIKE`. Benchmark reale su **203.392 file**: `2024*` → 8.184 media in **13,2 ms**, `iphone*` → 42.002 media in **104,6 ms**. |
+| *Ultimo commit* | **Scanner RAM, Timeout Video & Privacy UI** | Rilascio immediato di `thumbnailDataUrl` dopo streaming callback in `scannerEngine` (stop crescita heap GB-scale a 100k file); cleanup `clearTimeout` + guard `settled` in `metadataExtractor` e `thumbnailGenerator`; toggle `allow_cloud_metadata` in `SettingsView`; conferma rimozione elemento in `BackupPlansView`. |
 
 ---
 
@@ -46,9 +49,9 @@ Questo documento traccia tutte le modifiche applicate a seguito dell'audit compl
 
 ---
 
-## Backlog Strategico Residuo (Fasi P2)
+## Backlog Strategico Residuo (Lungo Termine)
 
-- **Sicurezza & privacy:** cifratura `ai_settings.api_key` a riposo (Fernet / macOS Keychain) e flag separato `allow_cloud_metadata` per invio nomi cartelle/luoghi a Gemini.
-- **Scala estrema (100k–500k media):** indici FTS5 per ricerca full-text, colonne denormalizzate per `copies_count`/`distinct_sources_count` al posto di `prot_global`, migrazione di `compact`/`backup-copy`/`geotag-backfill` in background job con barra progresso e cancellazione.
+- **Sicurezza:** cifratura `ai_settings.api_key` a riposo (Fernet / macOS Keychain).
+- **Scala estrema (250k–1M media):** colonne denormalizzate `copies_count`/`distinct_sources_count` al posto di `prot_global`, background job asincroni con barra progresso e cancellazione per `compact`/`backup-copy`/`geotag-backfill`.
 - **Frontend architetturale:** virtualizzazione liste/griglie (`@tanstack/react-virtual`), Web Worker pool + `OffscreenCanvas` nello scanner browser, adozione estesa di `<Modal>` per sostituire i `window.confirm`/`prompt`, unificazione dei due Cestini e delle due Guide, decomposizione dei 5 componenti monolitici e migrazione progressiva degli inline style a token CSS.
-- **Portabilità & dati:** migrazioni reali con **Alembic**, `persistent_identifier` / `.pmm_volume_id` per riconoscere i dischi anche se cambia il mount path, export/import completo (DB + miniature), e pacchetto desktop (es. Tauri) o immagine Docker NAS con `ffmpeg`/`pillow-heif`.
+- **Portabilità & dati:** migrazioni reali con **Alembic**, export/import completo (DB + miniature), e pacchetto desktop (es. Tauri) o immagine Docker NAS con `ffmpeg`/`pillow-heif`.

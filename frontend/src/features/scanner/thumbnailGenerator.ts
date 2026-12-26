@@ -174,8 +174,18 @@ async function generateVideoThumbnail(file: File): Promise<GeneratedThumbnail | 
     video.preload = 'metadata';
     video.muted = true;
     video.playsInline = true;
+    let settled = false;
+    let timerId: number | undefined;
 
     const cleanup = () => {
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+        timerId = undefined;
+      }
+      video.onloadedmetadata = null;
+      video.onloadeddata = null;
+      video.onseeked = null;
+      video.onerror = null;
       URL.revokeObjectURL(url);
       video.removeAttribute('src');
       video.load();
@@ -200,6 +210,8 @@ async function generateVideoThumbnail(file: File): Promise<GeneratedThumbnail | 
     };
 
     video.onseeked = () => {
+      if (settled) return;
+      settled = true;
       const { targetWidth, targetHeight } = calculateTargetDimensions(
         video.videoWidth || 320,
         video.videoHeight || 240,
@@ -226,12 +238,16 @@ async function generateVideoThumbnail(file: File): Promise<GeneratedThumbnail | 
     };
 
     video.onerror = () => {
+      if (settled) return;
+      settled = true;
       cleanup();
       resolve(undefined);
     };
 
     // Timeout after 6s to not block scanner
-    setTimeout(() => {
+    timerId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
       cleanup();
       resolve(undefined);
     }, 6000);

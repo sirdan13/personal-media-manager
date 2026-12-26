@@ -128,14 +128,24 @@ function getVideoDimensionsAndDuration(
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
+    let settled = false;
+    let timerId: number | undefined;
 
     const cleanUp = () => {
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+        timerId = undefined;
+      }
+      video.onloadedmetadata = null;
+      video.onerror = null;
       URL.revokeObjectURL(url);
       video.removeAttribute('src');
       video.load();
     };
 
     video.onloadedmetadata = () => {
+      if (settled) return;
+      settled = true;
       const res = {
         width: video.videoWidth,
         height: video.videoHeight,
@@ -146,12 +156,16 @@ function getVideoDimensionsAndDuration(
     };
 
     video.onerror = (err) => {
+      if (settled) return;
+      settled = true;
       cleanUp();
       reject(err);
     };
 
     // Timeout after 3 seconds so slow or unsupported video formats don't hang the scanner
-    setTimeout(() => {
+    timerId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
       cleanUp();
       reject(new Error('Video metadata timeout'));
     }, 3000);
