@@ -5,7 +5,7 @@ import tempfile
 from datetime import datetime
 from PIL import Image, ImageOps
 from pydantic import BaseModel, field_validator
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File as FastAPIFile, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
@@ -204,6 +204,93 @@ def backup_database(
         media_type="application/x-sqlite3",
         background=BackgroundTask(os.remove, tmp_path)
     )
+
+@router.post("/backup/db/restore")
+def restore_database(
+    request: Request,
+    file: UploadFile = FastAPIFile(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    client_host = request.client.host if request.client else None
+    require_loopback_client(client_host, "il ripristino del database")
+    if not is_admin_or_owner(db, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo il proprietario/amministratore del server può ripristinare il database.",
+        )
+    if not settings.DATABASE_URL.startswith("sqlite:///"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Il ripristino SQLite è supportato solo per database locale.",
+        )
+
+    db_path = settings.DATABASE_URL.replace("sqlite:///", "")
+    if db_path == ":memory:":
+        raise HTTPException(status_code=400, detail="Ripristino non disponibile su DB in memoria.")
+
+    fd, tmp_path = tempfile.mkstemp(prefix="pmm_restore_", suffix=".db")
+    os.close(fd)
+    try:
+        header = file.file.read(16)
+        if header != b"SQLite format 3\x00":
+            raise HTTPException(status_code=400, detail="Il file caricato non è un database SQLite valido.")
+        with open(tmp_path, "wb") as out:
+            out.write(header)
+            while True:
+                chunk = file.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+
+        # Validate SQLite integrity and required schema tables before touching the live DB
+        check_conn = sqlite3.connect(f"file:{tmp_path}?mode=ro", uri=True)
+        try:
+            integrity = check_conn.execute("PRAGMA integrity_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise HTTPException(status_code=400, detail="Controllo integrità SQLite fallito sul backup.")
+            tables = {r[0] for r in check_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            required = {"users", "sources", "media", "files"}
+            if not required.issubset(tables):
+                raise HTTPException(status_code=400, detail="Schema backup incompleto (tabelle core mancanti).")
+        finally:
+            check_conn.close()
+
+        # Create safety backup of current live DB before overwriting
+        backup_path = None
+        if os.path.isfile(db_path):
+            backup_path = f"{db_path}.pre_restore_{datetime.now().strftime('%Y%m%d_%H%M%S')}.bak"
+            cur_conn = sqlite3.connect(db_path)
+            bak_conn = sqlite3.connect(backup_path)
+            try:
+                cur_conn.backup(bak_conn)
+            finally:
+                bak_conn.close()
+                cur_conn.close()
+
+        # WAL-safe restore into active DB file
+        src_conn = sqlite3.connect(tmp_path)
+        dst_conn = sqlite3.connect(db_path)
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+            src_conn.close()
+
+        from app.services.media_service import invalidate_dashboard_cache
+        invalidate_dashboard_cache()
+        return {
+            "status": "restored",
+            "safety_backup": os.path.basename(backup_path) if backup_path else None,
+            "message": "Database ripristinato con successo. Riavvia l'applicazione per ricaricare eventuali cache.",
+        }
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
 
 @router.post("/maintenance/geotag-backfill")
 def maintenance_geotag_backfill(
