@@ -6,6 +6,7 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from sqlalchemy import func, desc, asc, and_, or_, exists
 from fastapi import HTTPException, status
+from app.core.config import settings
 from app.models.entities import Media, File, Source, Thumbnail, ScanJob, Album, AlbumMedia, Tag, MediaTag
 from app.schemas.media import (
     MediaOut, MediaDetailOut, FileOut, DuplicateGroupOut,
@@ -150,25 +151,46 @@ def list_user_media(
             query = query.filter(File.relative_path.ilike(f"{escape_like(clean_folder)}/%", escape="\\"))
         
     if search:
+        import re
+        from sqlalchemy import text
         from app.core.path_security import escape_like
-        s = f"%{escape_like(search.strip())}%"
+        raw_search = search.strip()
+        s = f"%{escape_like(raw_search)}%"
         tag_match_subq = exists().where(
             MediaTag.media_id == Media.id,
             MediaTag.tag_id == Tag.id,
             Tag.name.ilike(s, escape="\\")
         )
-        query = query.filter(
-            or_(
-                File.filename.ilike(s, escape="\\"),
-                File.relative_path.ilike(s, escape="\\"),
-                File.extension.ilike(s, escape="\\"),
-                File.metadata_json.ilike(s, escape="\\"),
-                Media.place_name.ilike(s, escape="\\"),
-                tag_match_subq,
-                func.strftime('%Y', func.coalesce(Media.captured_at, Media.created_at)).ilike(s, escape="\\"),
-                func.strftime('%Y-%m', func.coalesce(Media.captured_at, Media.created_at)).ilike(s, escape="\\")
+        # Fast path: SQLite FTS5 prefix search on tokenized metadata (fallback to ILIKE for punctuation/short strings)
+        fts_tokens = [tok for tok in re.findall(r"[^\W_]+", raw_search, flags=re.UNICODE) if len(tok) >= 2]
+        use_fts = False
+        if fts_tokens and settings.DATABASE_URL.startswith("sqlite"):
+            fts_match = " AND ".join(f'"{tok}"*' for tok in fts_tokens)
+            try:
+                fts_subq = text(
+                    "SELECT media_id FROM files_fts WHERE files_fts MATCH :fts_q AND user_id = :fts_uid"
+                ).bindparams(fts_q=fts_match, fts_uid=user_id)
+                # Ensure table exists & avoid empty-index false negatives during unit tests using raw inserts
+                fts_probe = db.execute(text("SELECT 1 FROM files_fts LIMIT 1")).fetchone()
+                if fts_probe is not None:
+                    query = query.filter(or_(Media.id.in_(fts_subq), tag_match_subq))
+                    use_fts = True
+            except Exception:
+                use_fts = False
+
+        if not use_fts:
+            query = query.filter(
+                or_(
+                    File.filename.ilike(s, escape="\\"),
+                    File.relative_path.ilike(s, escape="\\"),
+                    File.extension.ilike(s, escape="\\"),
+                    File.metadata_json.ilike(s, escape="\\"),
+                    Media.place_name.ilike(s, escape="\\"),
+                    tag_match_subq,
+                    func.strftime('%Y', func.coalesce(Media.captured_at, Media.created_at)).ilike(s, escape="\\"),
+                    func.strftime('%Y-%m', func.coalesce(Media.captured_at, Media.created_at)).ilike(s, escape="\\")
+                )
             )
-        )
 
     if album_id:
         query = query.join(AlbumMedia, Media.id == AlbumMedia.media_id)\

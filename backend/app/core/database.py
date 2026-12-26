@@ -149,6 +149,84 @@ def run_db_migrations(target_engine):
                 print(f"Migration warning ({stmt}):", e)
         conn.commit()
 
+        # Setup SQLite FTS5 search index keyed by files.rowid (O(log N) insert/update/delete)
+        ensure_files_fts(conn)
+
+
+_FTS_CONTENT_EXPR = (
+    "COALESCE(f.filename, '') || ' ' || "
+    "REPLACE(COALESCE(f.relative_path, ''), '/', ' ') || ' ' || "
+    "COALESCE(f.extension, '') || ' ' || "
+    "COALESCE(json_extract(f.metadata_json, '$.make'), json_extract(f.metadata_json, '$.Make'), '') || ' ' || "
+    "COALESCE(json_extract(f.metadata_json, '$.model'), json_extract(f.metadata_json, '$.Model'), '') || ' ' || "
+    "COALESCE(json_extract(f.metadata_json, '$.lens_model'), json_extract(f.metadata_json, '$.LensModel'), '') || ' ' || "
+    "COALESCE(m.place_name, '') || ' ' || "
+    "COALESCE(strftime('%Y-%m', COALESCE(m.captured_at, m.created_at)), '')"
+)
+
+
+def ensure_files_fts(conn, commit: bool = True) -> None:
+    """Creates FTS5 virtual table + sync triggers and backfills once when empty."""
+    from sqlalchemy import text
+    try:
+        conn.execute(text(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS files_fts USING fts5("
+            "  media_id UNINDEXED,"
+            "  user_id UNINDEXED,"
+            "  content,"
+            "  tokenize='unicode61 remove_diacritics 2'"
+            ")"
+        ))
+        conn.execute(text(
+            "CREATE TRIGGER IF NOT EXISTS trg_files_fts_ai AFTER INSERT ON files BEGIN "
+            "  INSERT INTO files_fts(rowid, media_id, user_id, content) "
+            "  SELECT NEW.rowid, NEW.media_id, m.user_id, "
+            "    COALESCE(NEW.filename, '') || ' ' || "
+            "    REPLACE(COALESCE(NEW.relative_path, ''), '/', ' ') || ' ' || "
+            "    COALESCE(NEW.extension, '') || ' ' || "
+            "    COALESCE(json_extract(NEW.metadata_json, '$.make'), json_extract(NEW.metadata_json, '$.Make'), '') || ' ' || "
+            "    COALESCE(json_extract(NEW.metadata_json, '$.model'), json_extract(NEW.metadata_json, '$.Model'), '') || ' ' || "
+            "    COALESCE(json_extract(NEW.metadata_json, '$.lens_model'), json_extract(NEW.metadata_json, '$.LensModel'), '') || ' ' || "
+            "    COALESCE(m.place_name, '') || ' ' || "
+            "    COALESCE(strftime('%Y-%m', COALESCE(m.captured_at, m.created_at)), '') "
+            "  FROM media m WHERE m.id = NEW.media_id; "
+            "END"
+        ))
+        conn.execute(text(
+            "CREATE TRIGGER IF NOT EXISTS trg_files_fts_ad AFTER DELETE ON files BEGIN "
+            "  DELETE FROM files_fts WHERE rowid = OLD.rowid; "
+            "END"
+        ))
+        conn.execute(text(
+            "CREATE TRIGGER IF NOT EXISTS trg_files_fts_au AFTER UPDATE OF filename, relative_path, extension, metadata_json ON files BEGIN "
+            "  DELETE FROM files_fts WHERE rowid = OLD.rowid; "
+            "  INSERT INTO files_fts(rowid, media_id, user_id, content) "
+            "  SELECT NEW.rowid, NEW.media_id, m.user_id, "
+            "    COALESCE(NEW.filename, '') || ' ' || "
+            "    REPLACE(COALESCE(NEW.relative_path, ''), '/', ' ') || ' ' || "
+            "    COALESCE(NEW.extension, '') || ' ' || "
+            "    COALESCE(json_extract(NEW.metadata_json, '$.make'), json_extract(NEW.metadata_json, '$.Make'), '') || ' ' || "
+            "    COALESCE(json_extract(NEW.metadata_json, '$.model'), json_extract(NEW.metadata_json, '$.Model'), '') || ' ' || "
+            "    COALESCE(json_extract(NEW.metadata_json, '$.lens_model'), json_extract(NEW.metadata_json, '$.LensModel'), '') || ' ' || "
+            "    COALESCE(m.place_name, '') || ' ' || "
+            "    COALESCE(strftime('%Y-%m', COALESCE(m.captured_at, m.created_at)), '') "
+            "  FROM media m WHERE m.id = NEW.media_id; "
+            "END"
+        ))
+
+        fts_count = conn.execute(text("SELECT count(*) FROM files_fts")).scalar() or 0
+        files_count = conn.execute(text("SELECT count(*) FROM files")).scalar() or 0
+        if fts_count == 0 and files_count > 0:
+            conn.execute(text(
+                f"INSERT INTO files_fts(rowid, media_id, user_id, content) "
+                f"SELECT f.rowid, f.media_id, m.user_id, {_FTS_CONTENT_EXPR} "
+                f"FROM files f JOIN media m ON m.id = f.media_id"
+            ))
+        if commit:
+            conn.commit()
+    except Exception as e:
+        print("Migration warning (files_fts):", e)
+
 def get_db():
     db: Session = SessionLocal()
     try:
