@@ -1509,8 +1509,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
                     </strong>
                   </div>
                   <div style={{ background: '#0f172a', padding: '12px 14px', borderRadius: '10px', border: '1px solid #334155' }}>
-                    <span style={{ color: '#94a3b8', display: 'block', fontSize: '12px' }}>Scanner Browser</span>
-                    <strong style={{ color: '#f59e0b' }}>Main Thread (Chunked WASM)</strong>
+                    <span style={{ color: '#94a3b8', display: 'block', fontSize: '12px' }}>Hashing SHA-256</span>
+                    <strong style={{ color: typeof Worker !== 'undefined' ? '#22c55e' : '#f59e0b' }}>
+                      {typeof Worker !== 'undefined' ? 'Web Worker Pool (Multi-thread)' : 'Main Thread (Chunked WASM)'}
+                    </strong>
                   </div>
                 </>
               )}
