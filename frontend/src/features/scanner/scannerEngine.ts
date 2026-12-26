@@ -94,10 +94,20 @@ export class ScannerEngine {
     const scannedFiles: ScannedFile[] = [];
     const scanErrors: ScanError[] = [];
 
-    // Worker queue with controlled concurrency
+    // Worker queue with O(1) head index (avoids O(N^2) Array.shift on large scans)
     const queue: DiscoveredFileItem[] = [];
+    let queueHead = 0;
     let activeWorkers = 0;
     let streamFinished = false;
+    let lastProgressNotifyMs = 0;
+
+    const notifyThrottled = (force = false) => {
+      const now = performance.now();
+      if (force || now - lastProgressNotifyMs >= 100) {
+        lastProgressNotifyMs = now;
+        this.notifyProgress();
+      }
+    };
 
     return new Promise((resolve) => {
       const processNext = async () => {
@@ -114,17 +124,22 @@ export class ScannerEngine {
           }
         }
 
-        if (queue.length === 0) {
+        if (queueHead >= queue.length) {
           if (streamFinished && activeWorkers === 0) {
             this.stats.status = 'completed';
             this.stats.elapsedSeconds = Math.round((performance.now() - startTime) / 1000 * 10) / 10;
-            this.notifyProgress();
+            notifyThrottled(true);
             resolve({ files: scannedFiles, stats: this.stats, errors: scanErrors });
           }
           return;
         }
 
-        const item = queue.shift()!;
+        const item = queue[queueHead++];
+        // Periodically compact already-consumed references to keep memory flat
+        if (queueHead >= 1024 && queueHead > queue.length / 2) {
+          queue.splice(0, queueHead);
+          queueHead = 0;
+        }
         activeWorkers++;
         this.stats.currentFile = item.relativePath;
 
@@ -157,8 +172,7 @@ export class ScannerEngine {
         } finally {
           activeWorkers--;
           this.updateMetrics(startTime);
-          this.notifyProgress();
-          // Dispatch next task in queue
+          notifyThrottled(false);
           processNext();
         }
       };
@@ -172,7 +186,7 @@ export class ScannerEngine {
             this.stats.totalDiscovered++;
             this.stats.totalBytesDiscovered += item.file.size;
             queue.push(item);
-            this.notifyProgress();
+            notifyThrottled(false);
 
             // Start workers up to concurrency limit
             if (activeWorkers < (this.options.concurrency || 3)) {
@@ -188,14 +202,13 @@ export class ScannerEngine {
           console.error('Error during directory traversal:', err);
         } finally {
           streamFinished = true;
-          // Trigger any idle workers to finish the remaining queue
-          while (activeWorkers < (this.options.concurrency || 3) && queue.length > 0) {
+          while (activeWorkers < (this.options.concurrency || 3) && queueHead < queue.length) {
             processNext();
           }
-          if (queue.length === 0 && activeWorkers === 0) {
+          if (queueHead >= queue.length && activeWorkers === 0) {
             this.stats.status = 'completed';
             this.stats.elapsedSeconds = Math.round((performance.now() - startTime) / 1000 * 10) / 10;
-            this.notifyProgress();
+            notifyThrottled(true);
             resolve({ files: scannedFiles, stats: this.stats, errors: scanErrors });
           }
         }

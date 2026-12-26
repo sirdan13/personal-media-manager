@@ -132,12 +132,15 @@ export const DuplicatesView: React.FC = () => {
 
   const handleCopySha = (canonicalSha: string, mediaId: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(canonicalSha);
-    setCopiedShaMediaId(mediaId);
-    toast.success('SHA-256 copiato negli appunti');
-    setTimeout(() => {
-      setCopiedShaMediaId((prev) => (prev === mediaId ? null : prev));
-    }, 2000);
+    navigator.clipboard.writeText(canonicalSha)
+      .then(() => {
+        setCopiedShaMediaId(mediaId);
+        toast.success('SHA-256 copiato negli appunti');
+        setTimeout(() => {
+          setCopiedShaMediaId((prev) => (prev === mediaId ? null : prev));
+        }, 2000);
+      })
+      .catch(() => toast.error('Impossibile copiare negli appunti.'));
   };
 
   const handleDismissTrashInfoForever = () => {
@@ -894,9 +897,12 @@ export const DuplicatesView: React.FC = () => {
     : `rsync -av --files-from=missing_on_backup_rsync.txt "/Volumes/FontePrimaria/" "/Volumes/FonteBackup/"`;
 
   const copyRsyncToClipboard = () => {
-    navigator.clipboard.writeText(rsyncExampleCmd);
-    setCopiedRsyncCmd(true);
-    setTimeout(() => setCopiedRsyncCmd(false), 2500);
+    navigator.clipboard.writeText(rsyncExampleCmd)
+      .then(() => {
+        setCopiedRsyncCmd(true);
+        setTimeout(() => setCopiedRsyncCmd(false), 2500);
+      })
+      .catch(() => toast.error('Impossibile copiare il comando rsync negli appunti.'));
   };
 
   return (
@@ -1698,9 +1704,12 @@ export const DuplicatesView: React.FC = () => {
                           <span>{copiedShaMediaId === group.media_id ? 'Copiato!' : group.canonical_sha256.substring(0, 8)}</span>
                         </button>
 
+                        {activeTab !== 'multi_source' && (
                         <button
+                          type="button"
                           onClick={() => handleTrashSingleGroup(group)}
                           title="Sposta le copie ridondanti di questo gruppo nel cestino del disco"
+                          aria-label="Sposta copie ridondanti nel cestino"
                           style={{
                             background: 'transparent',
                             color: '#94a3b8',
@@ -1710,12 +1719,12 @@ export const DuplicatesView: React.FC = () => {
                             cursor: 'pointer',
                             display: 'flex',
                             alignItems: 'center',
-                            justifyContent: 'center',
-                            transition: 'all 0.15s ease'
+                            justifyContent: 'center'
                           }}
                         >
                           <Trash2 size={13} color="#f87171" />
                         </button>
+                        )}
                       </div>
                     </div>
 
@@ -2361,7 +2370,9 @@ export const DuplicatesView: React.FC = () => {
                           {item.has_thumbnail ? (
                             <img
                               src={ApiClient.getThumbnailUrl(item.media_id)}
-                              alt="thumb"
+                              alt={item.filename || 'Anteprima file'}
+                              loading="lazy"
+                              decoding="async"
                               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             />
                           ) : (
@@ -2645,7 +2656,9 @@ export const DuplicatesView: React.FC = () => {
                               {item.has_thumbnail !== false ? (
                                 <img
                                   src={ApiClient.getThumbnailUrl(item.id || item.media_id)}
-                                  alt="thumb"
+                                  alt="Anteprima foto simile"
+                                  loading="lazy"
+                                  decoding="async"
                                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                   onError={(e) => {
                                     (e.currentTarget as HTMLElement).style.display = 'none';
@@ -3286,7 +3299,9 @@ export const DuplicatesView: React.FC = () => {
                           {item.has_thumbnail ? (
                             <img
                               src={ApiClient.getThumbnailUrl(item.media_id)}
-                              alt="thumb"
+                              alt={item.filename || 'Anteprima file'}
+                              loading="lazy"
+                              decoding="async"
                               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             />
                           ) : (
@@ -3598,7 +3613,7 @@ export const DuplicatesView: React.FC = () => {
                       <div key={s.file_id} style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <div style={{ width: '100%', height: '90px', borderRadius: '6px', background: '#090d16', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           {s.has_thumbnail ? (
-                            <img src={ApiClient.getThumbnailUrl(s.media_id)} alt="thumb" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            <img src={ApiClient.getThumbnailUrl(s.media_id)} alt="Anteprima scatto simile" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                           ) : (
                             <FileText size={24} color="#64748b" />
                           )}

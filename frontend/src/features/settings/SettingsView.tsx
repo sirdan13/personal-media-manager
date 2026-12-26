@@ -107,10 +107,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
 
   const handleCopyUserId = () => {
     if (currentUser?.id) {
-      navigator.clipboard.writeText(currentUser.id);
-      setCopiedId(true);
-      toast.info('User ID copiato negli appunti');
-      setTimeout(() => setCopiedId(false), 2000);
+      navigator.clipboard.writeText(currentUser.id)
+        .then(() => {
+          setCopiedId(true);
+          toast.info('User ID copiato negli appunti');
+          setTimeout(() => setCopiedId(false), 2000);
+        })
+        .catch(() => toast.error('Impossibile copiare l’ID negli appunti.'));
     }
   };
 

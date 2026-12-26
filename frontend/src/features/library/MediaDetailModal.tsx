@@ -979,10 +979,13 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  navigator.clipboard.writeText(f.relative_path);
-                                  setCopiedPathId(f.id);
-                                  setTimeout(() => setCopiedPathId(null), 1500);
-                                  toast.success('Percorso copiato');
+                                  navigator.clipboard.writeText(f.relative_path)
+                                    .then(() => {
+                                      setCopiedPathId(f.id);
+                                      setTimeout(() => setCopiedPathId(null), 1500);
+                                      toast.success('Percorso copiato');
+                                    })
+                                    .catch(() => toast.error('Impossibile copiare il percorso.'));
                                 }}
                                 title="Copia percorso relativo"
                                 style={{
@@ -1464,10 +1467,13 @@ export const MediaDetailModal: React.FC<MediaDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard.writeText(data.canonical_sha256);
-                      setCopiedSha(true);
-                      setTimeout(() => setCopiedSha(false), 1500);
-                      toast.success('SHA-256 copiato');
+                      navigator.clipboard.writeText(data.canonical_sha256)
+                        .then(() => {
+                          setCopiedSha(true);
+                          setTimeout(() => setCopiedSha(false), 1500);
+                          toast.success('SHA-256 copiato');
+                        })
+                        .catch(() => toast.error('Impossibile copiare lo SHA-256.'));
                     }}
                     title="Copia hash SHA-256"
                     style={{

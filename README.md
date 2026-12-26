@@ -12,6 +12,9 @@ Il sistema garantisce:
 - **Agente Headless CLI per NAS**: Esecuzione da terminale o tramite cron job su server locali, NAS Synology o Raspberry Pi senza necessità di aprire il browser.
 - **Distribuzione Docker con un solo comando**: Packaging multi-stage per Nginx e FastAPI con volumi persistenti.
 
+> [!NOTE]
+> Per il registro completo degli interventi di sicurezza, prestazioni, UX/UI e portabilità post-audit (inclusi variabili d'ambiente e backlog P1/P2), consulta [docs/AUDIT_REMEDIATION.md](docs/AUDIT_REMEDIATION.md).
+
 ---
 
 ## 1. Stato di Completamento delle Milestone

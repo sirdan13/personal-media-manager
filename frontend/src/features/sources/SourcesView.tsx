@@ -199,8 +199,9 @@ export const SourcesView: React.FC<SourcesViewProps> = ({ onStartScanForSource }
   };
 
   const handleCopyPath = (path: string) => {
-    navigator.clipboard.writeText(path);
-    toast.success('Percorso copiato negli appunti!');
+    navigator.clipboard.writeText(path)
+      .then(() => toast.success('Percorso copiato negli appunti!'))
+      .catch(() => toast.error('Impossibile copiare il percorso negli appunti.'));
   };
 
   const formatDate = (dateStr?: string) => {

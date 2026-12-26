@@ -343,7 +343,9 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({ onSelectAlbum, onSelectT
                       }}>
                         <img
                           src={ApiClient.getThumbnailUrl(ev.cover_media_id)}
-                          alt="Cover"
+                          alt={ev.suggested_name || 'Copertina evento'}
+                          loading="lazy"
+                          decoding="async"
                           style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                           onError={(e) => {
                             (e.target as any).style.display = 'none';
@@ -482,6 +484,8 @@ export const AlbumsView: React.FC<AlbumsViewProps> = ({ onSelectAlbum, onSelectT
                     <img
                       src={ApiClient.getThumbnailUrl(album.cover_media_id)}
                       alt={album.name}
+                      loading="lazy"
+                      decoding="async"
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
                   ) : (

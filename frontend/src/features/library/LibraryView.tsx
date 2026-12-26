@@ -686,20 +686,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       };
     };
 
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!marqueeRef.current) return;
-      const { startX, startY, startScrollTop, startScrollLeft, isSelecting, initialSelected } = marqueeRef.current;
-      const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
+    let rafId: number | null = null;
+    let latestMouseEvent: MouseEvent | null = null;
+    let cachedMainEl: HTMLElement | null = null;
 
-      if (!isSelecting && dist < 6) {
-        return;
-      }
+    const flushMarquee = () => {
+      rafId = null;
+      const e = latestMouseEvent;
+      if (!e || !marqueeRef.current) return;
+      const { startX, startY, startScrollTop, startScrollLeft, initialSelected } = marqueeRef.current;
 
-      e.preventDefault();
-      marqueeRef.current.isSelecting = true;
-      hasDraggedRef.current = true;
-
-      const mainEl = document.querySelector('.main-content-layout') as HTMLElement | null;
+      const mainEl = cachedMainEl || (document.querySelector('.main-content-layout') as HTMLElement | null);
+      cachedMainEl = mainEl;
       const scrollDeltaY = mainEl ? mainEl.scrollTop - startScrollTop : 0;
       const scrollDeltaX = mainEl ? mainEl.scrollLeft - startScrollLeft : 0;
       const anchorX = startX - scrollDeltaX;
@@ -738,7 +736,31 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       setSelectedIds(currentSelection);
     };
 
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!marqueeRef.current) return;
+      const { startX, startY, isSelecting } = marqueeRef.current;
+      const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
+
+      if (!isSelecting && dist < 6) {
+        return;
+      }
+
+      e.preventDefault();
+      marqueeRef.current.isSelecting = true;
+      hasDraggedRef.current = true;
+      latestMouseEvent = e;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(flushMarquee);
+      }
+    };
+
     const handleMouseUp = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      latestMouseEvent = null;
+      cachedMainEl = null;
       if (marqueeRef.current) {
         if (marqueeRef.current.isSelecting) {
           hasDraggedRef.current = true;
@@ -926,8 +948,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         ) : media.has_thumbnail ? (
           <img
             src={ApiClient.getThumbnailUrl(media.id)}
-            alt={media.primary_filename || 'Thumbnail'}
+            alt={media.primary_filename || 'Anteprima media'}
             loading="lazy"
+            decoding="async"
             draggable={false}
             onDragStart={(e) => e.preventDefault()}
             style={{
