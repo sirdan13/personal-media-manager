@@ -6,6 +6,8 @@ import {
   BackupPlanSummary
 } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../components/ConfirmDialog';
+import { formatBytes } from '../../utils/format';
 import {
   ShieldCheck,
   HardDrive,
@@ -22,20 +24,11 @@ import {
 } from 'lucide-react';
 import { MediaDetailModal } from '../library/MediaDetailModal';
 
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let idx = 0;
-  let val = bytes;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
-    idx++;
-  }
-  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
-}
+
 
 export const BackupPlansView: React.FC = () => {
   const { toast } = useToast();
+  const { confirm } = useConfirm();
   const [plans, setPlans] = useState<BackupPlanSummary[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [detail, setDetail] = useState<BackupPlanDetailResponse | null>(null);
@@ -190,7 +183,11 @@ export const BackupPlansView: React.FC = () => {
 
   const handleRemoveItem = async (item: BackupPlanItemDetail) => {
     if (!detail) return;
-    if (!window.confirm(`Rimuovere "${item.filename}" dal piano di backup? (Il file sul disco non verrà toccato)`)) {
+    if (!(await confirm({
+      title: 'Rimuovi elemento dal piano',
+      message: `Rimuovere "${item.filename}" dal piano di backup? (Il file sul disco non verrà toccato)`,
+      confirmLabel: 'Rimuovi',
+    }))) {
       return;
     }
     try {
@@ -203,7 +200,12 @@ export const BackupPlansView: React.FC = () => {
   };
 
   const handleDeletePlan = async (plan: BackupPlanSummary) => {
-    if (!window.confirm(`Eliminare il piano di backup "${plan.name}"? (I file sui dischi non verranno toccati)`)) {
+    if (!(await confirm({
+      title: 'Elimina piano di backup',
+      message: `Eliminare il piano di backup "${plan.name}"? (I file sui dischi non verranno toccati)`,
+      confirmLabel: 'Elimina piano',
+      danger: true,
+    }))) {
       return;
     }
     try {

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { detectBrowserCapabilities, BrowserCapabilities } from '../scanner/directoryTraverser';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../components/ConfirmDialog';
+import { BackgroundJobStatus } from '../../services/api';
 import {
   Cpu,
   Server,
@@ -51,6 +53,9 @@ const OLLAMA_KNOWN_MODELS: AIModelItem[] = [
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
   const { toast } = useToast();
+  const { confirm } = useConfirm();
+  const [activeJob, setActiveJob] = useState<BackgroundJobStatus | null>(null);
+  const [restoringDb, setRestoringDb] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTab>('all');
   const [capabilities, setCapabilities] = useState<BrowserCapabilities | null>(null);
   const [backendHealth, setBackendHealth] = useState<any | null>(null);
@@ -217,21 +222,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
     }
   };
 
+  const pollBackgroundJob = (job: BackgroundJobStatus, onDone: (finalJob: BackgroundJobStatus) => Promise<void> | void) => {
+    setActiveJob(job);
+    const timer = window.setInterval(async () => {
+      try {
+        const st = await ApiClient.getJob(job.id);
+        setActiveJob(st);
+        if (st.status !== 'running') {
+          window.clearInterval(timer);
+          await onDone(st);
+        }
+      } catch {
+        window.clearInterval(timer);
+      }
+    }, 1000);
+  };
+
   const handleCompact = async () => {
     setCompacting(true);
     setCompactResult(null);
     try {
-      const res = await ApiClient.compactStorage();
-      const savedMb = (res.saved_bytes / (1024 * 1024)).toFixed(2);
-      const msg = `Ricompattate con successo ${res.compacted_count} miniature! Risparmio: ${savedMb} MB.`;
-      setCompactResult(msg);
-      toast.success(msg);
-      await loadStorageStats();
+      const job = await ApiClient.startCompactStorageAsync();
+      pollBackgroundJob(job, async (st) => {
+        setCompacting(false);
+        if (st.status === 'completed' && st.result) {
+          const savedMb = ((st.result.saved_bytes || 0) / (1024 * 1024)).toFixed(2);
+          const msg = `Ricompattate con successo ${st.result.compacted_count} miniature! Risparmio: ${savedMb} MB.`;
+          setCompactResult(msg);
+          toast.success(msg);
+          await loadStorageStats();
+        } else if (st.status === 'cancelled') {
+          setCompactResult('Compattazione annullata dall’utente.');
+          toast.info('Compattazione annullata.');
+        } else {
+          const errMsg = `Errore compattazione: ${st.error || st.message}`;
+          setCompactResult(errMsg);
+          toast.error(errMsg);
+        }
+      });
     } catch (err) {
       const errMsg = `Errore compattazione: ${(err as Error).message}`;
       setCompactResult(errMsg);
       toast.error(errMsg);
-    } finally {
       setCompacting(false);
     }
   };
@@ -252,13 +284,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
   const handleBackfillGps = async () => {
     try {
       setRunningBackfill(true);
-      toast.info('Risoluzione inversa coordinate GPS offline in corso...');
-      const res = await ApiClient.runGeotagBackfill();
-      toast.success(`Aggiornate le località per ${res.updated_count} media!`);
+      toast.info('Avvio risoluzione inversa coordinate GPS in background...');
+      const job = await ApiClient.startGeotagBackfillAsync();
+      pollBackgroundJob(job, (st) => {
+        setRunningBackfill(false);
+        if (st.status === 'completed' && st.result) {
+          toast.success(`Aggiornate le località per ${st.result.updated_count} media!`);
+        } else if (st.status === 'cancelled') {
+          toast.info('Backfill GPS annullato.');
+        } else {
+          toast.error(`Errore backfill GPS: ${st.error || st.message}`);
+        }
+      });
     } catch (err) {
       toast.error(`Errore backfill GPS: ${(err as Error).message}`);
-    } finally {
       setRunningBackfill(false);
+    }
+  };
+
+  const handleRestoreBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const ok = await confirm({
+      title: 'Ripristino Database SQLite',
+      message: `Ripristinare il catalogo dal file "${file.name}"?\nVerrà salvata automaticamente una copia di sicurezza (.bak) del DB attuale prima della sostituzione.`,
+      confirmLabel: 'Ripristina backup',
+      danger: true,
+    });
+    if (!ok) return;
+    setRestoringDb(true);
+    try {
+      const res = await ApiClient.restoreDatabaseBackup(file);
+      toast.success(res.message);
+    } catch (err) {
+      toast.error((err as Error).message || 'Ripristino backup fallito');
+    } finally {
+      setRestoringDb(false);
     }
   };
 
@@ -1286,6 +1348,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
               </span>
             </div>
 
+            {/* Live Async Job Progress Banner */}
+            {activeJob && activeJob.status === 'running' && (
+              <div style={{
+                background: '#0f172a',
+                border: '1px solid #0369a1',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px'
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '12px', color: '#f8fafc', fontWeight: 600 }}>
+                    {activeJob.label}: {activeJob.message} ({activeJob.progress_pct}%)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => ApiClient.cancelJob(activeJob.id).catch(() => {})}
+                    style={{
+                      background: '#7f1d1d',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: '6px',
+                      padding: '4px 10px',
+                      fontSize: '12px',
+                      fontWeight: 600
+                    }}
+                  >
+                    Annulla
+                  </button>
+                </div>
+                <div style={{ width: '100%', height: '6px', background: '#1e293b', borderRadius: '999px', overflow: 'hidden' }}>
+                  <div style={{
+                    width: '100%',
+                    height: '100%',
+                    background: '#38bdf8',
+                    transformOrigin: 'left center',
+                    transform: `scaleX(${Math.max(0.03, activeJob.progress_pct / 100)})`,
+                    transition: 'transform 0.2s ease'
+                  }} />
+                </div>
+              </div>
+            )}
+
             {/* 3 Perfectly Symmetric Maintenance Tool Cards */}
             <div className="settings-grid-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px' }}>
               {/* Tool 1: DB Backup */}
@@ -1307,12 +1413,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
                     Copia consistente a caldo del database SQLite esportabile istantaneamente.
                   </div>
                 </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <button
                   type="button"
                   onClick={handleDownloadBackup}
                   disabled={downloadingBackup}
                   style={{
-                    background: '#0284c7',
+                    background: '#0369a1',
                     color: 'white',
                     border: 'none',
                     borderRadius: '20px',
@@ -1330,6 +1437,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ currentUser }) => {
                   <Download size={14} />
                   {downloadingBackup ? 'Download in corso...' : 'Scarica Backup'}
                 </button>
+                <label
+                  style={{
+                    background: '#1e293b',
+                    color: '#cbd5e1',
+                    border: '1px solid #475569',
+                    borderRadius: '20px',
+                    padding: '7px 14px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: restoringDb ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    width: '100%'
+                  }}
+                >
+                  <input type="file" accept=".db,.sqlite,.sqlite3" onChange={handleRestoreBackupFile} disabled={restoringDb} style={{ display: 'none' }} />
+                  {restoringDb ? 'Ripristino in corso...' : 'Ripristina da .db'}
+                </label>
+                </div>
               </div>
 
               {/* Tool 2: GPS Backfill */}

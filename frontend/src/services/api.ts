@@ -822,6 +822,35 @@ export class ApiClient {
     });
   }
 
+  public static async startCompactStorageAsync(): Promise<BackgroundJobStatus> {
+    return this.request<BackgroundJobStatus>('/settings/storage/compact/async', { method: 'POST' });
+  }
+
+  public static async startGeotagBackfillAsync(): Promise<BackgroundJobStatus> {
+    return this.request<BackgroundJobStatus>('/settings/maintenance/geotag-backfill/async', { method: 'POST' });
+  }
+
+  public static async listJobs(): Promise<BackgroundJobStatus[]> {
+    return this.request<BackgroundJobStatus[]>('/jobs');
+  }
+
+  public static async getJob(jobId: string): Promise<BackgroundJobStatus> {
+    return this.request<BackgroundJobStatus>(`/jobs/${encodeURIComponent(jobId)}`);
+  }
+
+  public static async cancelJob(jobId: string): Promise<BackgroundJobStatus> {
+    return this.request<BackgroundJobStatus>(`/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+  }
+
+  public static async restoreDatabaseBackup(file: File): Promise<{ status: string; safety_backup?: string | null; message: string }> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.request<{ status: string; safety_backup?: string | null; message: string }>('/settings/backup/db/restore', {
+      method: 'POST',
+      body: form
+    });
+  }
+
   public static async cleanupStaleScans(): Promise<{ recovered_count: number }> {
     return this.request<{ recovered_count: number }>('/settings/maintenance/cleanup-stale-scans', {
       method: 'POST'
@@ -1260,5 +1289,20 @@ export interface BrowseSourceResponse {
   total_direct_files: number;
   total_subtree_files: number;
   total_subtree_bytes: number;
+}
+
+export interface BackgroundJobStatus {
+  id: string;
+  kind: string;
+  label: string;
+  status: 'running' | 'completed' | 'failed' | 'cancelled';
+  progress_current: number;
+  progress_total: number;
+  progress_pct: number;
+  message: string;
+  result?: Record<string, any> | null;
+  error?: string | null;
+  created_at: string;
+  completed_at?: string | null;
 }
 

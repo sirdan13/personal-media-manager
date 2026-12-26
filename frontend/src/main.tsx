@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { ToastProvider } from './context/ToastContext';
+import { ConfirmProvider } from './components/ConfirmDialog';
 import './index.css';
 
 // Only expose benchmark runner in development builds
@@ -21,7 +22,9 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ToastProvider>
-      <App />
+      <ConfirmProvider>
+        <App />
+      </ConfirmProvider>
     </ToastProvider>
   </React.StrictMode>
 );

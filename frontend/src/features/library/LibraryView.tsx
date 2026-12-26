@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { ApiClient, BackupPlanPathSuggestion, BackupPlanSummary } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../components/ConfirmDialog';
 import {
   Search,
   ArrowUpDown,
@@ -97,6 +98,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onClearTagFilter
 }) => {
   const { toast } = useToast();
+  const { confirm, prompt } = useConfirm();
   const [viewMode, setViewMode] = useState<'grid' | 'timeline' | 'list'>(() => {
     const saved = localStorage.getItem('pmm_view_mode');
     return saved === 'timeline' || saved === 'list' ? saved : 'grid';
@@ -524,7 +526,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     const ids = Array.from(selectedIds);
     if (ids.length === 0 || !targetSourceId) return;
     const targetSrc = sources.find((s) => s.id === targetSourceId);
-    if (!window.confirm(`Copiare ${ids.length} elementi selezionati sul disco "${targetSrc?.name || 'Destinazione'}" con verifica SHA-256?`)) {
+    if (!(await confirm({
+      title: 'Copia di backup con verifica SHA-256',
+      message: `Copiare ${ids.length} elementi selezionati sul disco "${targetSrc?.name || 'Destinazione'}" con verifica SHA-256?`,
+      confirmLabel: 'Avvia copia',
+    }))) {
       return;
     }
     try {
@@ -547,7 +553,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const handleBatchTrash = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    if (!window.confirm(`Spostare ${ids.length} elementi nel cestino (.pmm_trash) sui dischi collegati? Potrai ripristinarli o svuotarli definitivamente nella sezione Duplicati -> Cestino.`)) {
+    if (!(await confirm({
+      title: 'Sposta nel Cestino',
+      message: `Spostare ${ids.length} elementi nel cestino sui dischi collegati? Potrai ripristinarli o svuotarli definitivamente dalla sezione Cestino.`,
+      confirmLabel: 'Sposta nel Cestino',
+      danger: true,
+    }))) {
       return;
     }
     try {
@@ -587,7 +598,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   };
 
   const handlePurgeMissing = async () => {
-    if (!window.confirm('Eliminare definitivamente dal catalogo i riferimenti ai file non più presenti su disco (e le relative miniature orfane)?')) {
+    if (!(await confirm({
+      title: 'Pulizia record mancanti',
+      message: 'Eliminare definitivamente dal catalogo i riferimenti ai file non più presenti su disco (e le relative miniature orfane)?',
+      confirmLabel: 'Elimina riferimenti',
+      danger: true,
+    }))) {
       return;
     }
     try {
@@ -1945,7 +1961,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             {/* Batch Add Album */}
             <button
               onClick={async () => {
-                const name = window.prompt("Nome del nuovo album virtuale:");
+                const name = await prompt({
+                title: 'Nuovo album virtuale',
+                message: 'Inserisci il nome del nuovo album:',
+                placeholder: 'Es. Vacanze 2026',
+                confirmLabel: 'Crea album',
+              });
                 if (!name || !name.trim()) return;
                 try {
                   const created = await ApiClient.createAlbum(name.trim());
@@ -2646,7 +2667,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
           <button
             onClick={async () => {
               setContextMenu(null);
-              const name = window.prompt("Nome del nuovo album virtuale:");
+              const name = await prompt({
+                title: 'Nuovo album virtuale',
+                message: 'Inserisci il nome del nuovo album:',
+                placeholder: 'Es. Vacanze 2026',
+                confirmLabel: 'Crea album',
+              });
               if (!name || !name.trim()) return;
               try {
                 const created = await ApiClient.createAlbum(name.trim());

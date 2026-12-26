@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { ApiClient } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
+import { useConfirm } from '../../components/ConfirmDialog';
+import { formatBytes } from '../../utils/format';
 import {
   Trash2,
   HardDrive,
@@ -22,6 +24,7 @@ type TrashSortKey = 'filename' | 'extension' | 'source_name' | 'original_relativ
 
 export const TrashView: React.FC = () => {
   const { toast } = useToast();
+  const { confirm } = useConfirm();
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedSourceId, setSelectedSourceId] = useState<string>('');
@@ -54,13 +57,7 @@ export const TrashView: React.FC = () => {
     setSelectedFileIds(new Set());
   }, [selectedSourceId, extFilter, statusFilter, searchTerm]);
 
-  const formatBytes = (bytes?: number) => {
-    if (!bytes || bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
+
 
   const handleRevealTrashFolder = async (src: any) => {
     try {
@@ -91,11 +88,12 @@ export const TrashView: React.FC = () => {
 
   const handleEmptyTrash = async (opts?: { sourceId?: string; sourceName?: string; fileIds?: string[]; label?: string }) => {
     const label = opts?.label || (opts?.sourceName ? `sul disco "${opts.sourceName}"` : 'su TUTTI i dischi collegati');
-    const confirmed = window.confirm(
-      `ATTENZIONE — ELIMINAZIONE DEFINITIVA\n\n` +
-      `Stai per svuotare definitivamente i file in .pmm_trash ${label}.\n` +
-      `Lo spazio verrà liberato fisicamente e i file non potranno più essere recuperati.\n\nProcedere?`
-    );
+    const confirmed = await confirm({
+      title: 'Eliminazione definitiva',
+      message: `Stai per svuotare definitivamente i file nel cestino ${label}.\nLo spazio verrà liberato fisicamente e i file non potranno più essere recuperati.\n\nProcedere?`,
+      confirmLabel: 'Elimina definitivamente',
+      danger: true,
+    });
     if (!confirmed) return;
 
     setBusyAction(opts?.sourceId || 'empty-all');
