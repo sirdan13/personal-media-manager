@@ -120,12 +120,24 @@ def run_db_migrations(target_engine):
         except Exception as e:
             print("Migration warning (backup_plans):", e)
 
-        # Check ai_settings table
+        # Check ai_settings table & encrypt legacy plaintext api_keys at rest
         try:
             res = conn.execute(text("PRAGMA table_info(ai_settings)"))
             cols = [row[1] for row in res.fetchall()]
             if cols and "allow_cloud_metadata" not in cols:
                 conn.execute(text("ALTER TABLE ai_settings ADD COLUMN allow_cloud_metadata INTEGER NOT NULL DEFAULT 1"))
+                conn.commit()
+            if cols and "api_key" in cols and ":memory:" not in settings.DATABASE_URL:
+                from app.core.crypto import encrypt_secret, is_encrypted_secret
+                plain_rows = conn.execute(
+                    text("SELECT id, api_key FROM ai_settings WHERE api_key IS NOT NULL AND api_key != ''")
+                ).fetchall()
+                for row_id, raw_key in plain_rows:
+                    if not is_encrypted_secret(raw_key):
+                        conn.execute(
+                            text("UPDATE ai_settings SET api_key = :enc WHERE id = :id"),
+                            {"enc": encrypt_secret(raw_key), "id": row_id},
+                        )
                 conn.commit()
         except Exception as e:
             print("Migration warning (ai_settings):", e)

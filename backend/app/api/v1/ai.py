@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.path_security import is_admin_or_owner, resolve_safe_thumbnail_path_existing, validate_ollama_base_url
+from app.core.crypto import decrypt_secret, encrypt_secret
 from app.api.deps import get_current_user
 from app.models.entities import User, Media, File, Source, Thumbnail, AISettings, AIUsage
 from app.schemas.media import FileOut
@@ -89,7 +90,7 @@ def get_ai_settings_endpoint(
 ):
     ai_settings = get_ai_settings(db, current_user.id)
     has_env_key = bool(settings.GEMINI_API_KEY) and is_admin_or_owner(db, current_user)
-    effective_key = (settings.GEMINI_API_KEY if has_env_key else None) or ai_settings.api_key
+    effective_key = (settings.GEMINI_API_KEY if has_env_key else None) or decrypt_secret(ai_settings.api_key)
     has_api_key = bool(effective_key)
     api_key_hint = None
     if effective_key:
@@ -155,7 +156,7 @@ def update_ai_settings_endpoint(
         if payload.api_key.strip() == "":
             ai_settings.api_key = None
         else:
-            ai_settings.api_key = payload.api_key.strip()
+            ai_settings.api_key = encrypt_secret(payload.api_key.strip())
 
     db.commit()
     db.refresh(ai_settings)
@@ -175,7 +176,7 @@ def get_ai_models_endpoint(
         key = (api_key or "").strip() or owner_env_key
         if not key:
             ai_settings = get_ai_settings(db, current_user.id)
-            key = ai_settings.api_key
+            key = decrypt_secret(ai_settings.api_key)
         if key:
             provider = GeminiProvider(api_key=key)
     elif provider_name == "ollama":
@@ -205,7 +206,7 @@ def test_ai_connection(
             key = (payload.api_key or "").strip() or owner_env_key
             if not key:
                 ai_settings = get_ai_settings(db, current_user.id)
-                key = ai_settings.api_key
+                key = decrypt_secret(ai_settings.api_key)
             if not key:
                 return {"ok": False, "error": "Chiave API Gemini mancante. Inserisci la tua API Key per testare la connessione."}
             model = payload.model or settings.GEMINI_DEFAULT_MODEL

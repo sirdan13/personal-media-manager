@@ -386,9 +386,10 @@ def get_provider(db: Session, user_id: str) -> Optional[BaseProvider]:
 
     if ai_settings.provider == "gemini":
         from app.core.path_security import is_admin_or_owner
+        from app.core.crypto import decrypt_secret
         user_obj = db.query(User).filter(User.id == user_id).first()
         env_key = settings.GEMINI_API_KEY if (user_obj and is_admin_or_owner(db, user_obj)) else None
-        key = env_key or ai_settings.api_key
+        key = env_key or decrypt_secret(ai_settings.api_key)
         if not key:
             return None
         model = ai_settings.model_text or settings.GEMINI_DEFAULT_MODEL

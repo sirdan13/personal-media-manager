@@ -32,6 +32,7 @@ ENV/
 *.db-shm
 *.db.bak
 .jwt_secret
+.ai_secret_key
 data/
 thumbnails/
 
