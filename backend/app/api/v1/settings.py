@@ -220,3 +220,95 @@ def maintenance_cleanup_stale_scans(
 ):
     recovered_count = recover_stale_scans(db, user_id=current_user.id)
     return {"recovered_count": recovered_count}
+
+
+@router.post("/storage/compact/async")
+def compact_user_thumbnails_async(
+    current_user: User = Depends(get_current_user),
+):
+    from app.core.database import SessionLocal
+    from app.services.job_service import start_background_job
+
+    user_id = current_user.id
+    profile_name = getattr(current_user, "thumbnail_profile", "balanced") or "balanced"
+    prof = settings.THUMBNAIL_PROFILES.get(profile_name, settings.THUMBNAIL_PROFILES["balanced"])
+    max_edge = prof["max_edge"]
+    quality = prof["quality"]
+
+    def _compact_worker(ctx):
+        db = SessionLocal()
+        try:
+            thumbs = (
+                db.query(Thumbnail)
+                .join(Media, Thumbnail.media_id == Media.id)
+                .filter(Media.user_id == user_id)
+                .all()
+            )
+            total = len(thumbs)
+            ctx.update(0, total, f"Avvio ricompattazione di {total} miniature...")
+            compacted = 0
+            before_bytes = 0
+            after_bytes = 0
+            for idx, thumb in enumerate(thumbs, 1):
+                if ctx.is_cancelled():
+                    break
+                full_path = resolve_safe_thumbnail_path_existing(thumb.storage_path)
+                if full_path:
+                    try:
+                        before_bytes += os.path.getsize(full_path)
+                        with Image.open(full_path) as img:
+                            img = ImageOps.exif_transpose(img)
+                            if img.mode != "RGB":
+                                img = img.convert("RGB")
+                            img.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+                            w, h = img.size
+                            buf = io.BytesIO()
+                            img.save(buf, format="WEBP", quality=quality, method=4)
+                            new_bytes = buf.getvalue()
+                        with open(full_path, "wb") as f:
+                            f.write(new_bytes)
+                        after_bytes += len(new_bytes)
+                        thumb.width = w
+                        thumb.height = h
+                        thumb.size_bytes = len(new_bytes)
+                        thumb.format = "webp"
+                        compacted += 1
+                    except Exception:
+                        pass
+                if idx % 50 == 0 or idx == total:
+                    db.commit()
+                    ctx.update(idx, total, f"Ricompattate {compacted}/{total} miniature...")
+            db.commit()
+            return {
+                "compacted_count": compacted,
+                "before_bytes": before_bytes,
+                "after_bytes": after_bytes,
+                "saved_bytes": max(0, before_bytes - after_bytes),
+                "profile_applied": profile_name,
+            }
+        finally:
+            db.close()
+
+    return start_background_job(user_id, "compact_thumbnails", "Ricompattazione miniature", _compact_worker)
+
+
+@router.post("/maintenance/geotag-backfill/async")
+def maintenance_geotag_backfill_async(
+    current_user: User = Depends(get_current_user),
+):
+    from app.core.database import SessionLocal
+    from app.services.job_service import start_background_job
+
+    user_id = current_user.id
+
+    def _geotag_worker(ctx):
+        db = SessionLocal()
+        try:
+            ctx.update(0, 1, "Risoluzione offline località GPS in corso...")
+            updated = backfill_all_media_places(db, user_id=user_id)
+            ctx.update(1, 1, f"Aggiornati {updated} media con località GPS.")
+            return {"updated_count": updated}
+        finally:
+            db.close()
+
+    return start_background_job(user_id, "geotag_backfill", "Backfill località GPS", _geotag_worker)
