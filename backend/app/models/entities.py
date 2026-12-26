@@ -93,6 +93,8 @@ class Media(Base):
     longitude = Column(Float, nullable=True)
     place_name = Column(String(255), nullable=True, index=True)
     is_favorite = Column(Integer, nullable=False, default=0, index=True)
+    copies_count = Column(Integer, nullable=False, default=0)
+    distinct_sources_count = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 

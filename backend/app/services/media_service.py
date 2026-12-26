@@ -90,29 +90,16 @@ def list_user_media(
     limit: int = 50,
     include_total: bool = False
 ):
-    prot_global = (
-        db.query(
-            File.media_id.label("m_id"),
-            func.count(func.distinct(File.id)).label("c_files"),
-            func.count(func.distinct(File.source_id)).label("c_sources")
-        )
-        .join(Media, File.media_id == Media.id)
-        .filter(Media.user_id == user_id, File.availability_status.notin_(INACTIVE_FILE_STATUSES))
-        .group_by(File.media_id)
-        .subquery()
-    )
-
     query = db.query(
         Media,
-        func.coalesce(prot_global.c.c_files, 0).label("copies_count"),
-        func.coalesce(prot_global.c.c_sources, 0).label("distinct_sources_count"),
+        Media.copies_count.label("copies_count"),
+        Media.distinct_sources_count.label("distinct_sources_count"),
         func.min(File.filename).label("primary_filename"),
         func.min(File.extension).label("primary_extension"),
         func.max(File.size_bytes).label("primary_size"),
         func.min(File.relative_path).label("primary_relative_path"),
         func.min(File.metadata_json).label("primary_metadata_json")
-    ).outerjoin(prot_global, Media.id == prot_global.c.m_id)\
-     .outerjoin(File, Media.id == File.media_id)\
+    ).outerjoin(File, Media.id == File.media_id)\
      .filter(Media.user_id == user_id)
 
     if media_type:
@@ -286,18 +273,18 @@ def list_user_media(
             FileMissing.availability_status == "missing"
         )
         query = query.filter(
-            func.coalesce(prot_global.c.c_files, 0) == 0,
+            Media.copies_count == 0,
             missing_file_exists
         )
     else:
         # Exclude completely missing/trashed orphan media from normal library views
-        query = query.filter(func.coalesce(prot_global.c.c_files, 0) >= 1)
+        query = query.filter(Media.copies_count >= 1)
         if protection_status == "unprotected":
-            query = query.filter(and_(prot_global.c.c_sources == 1, prot_global.c.c_files == 1))
+            query = query.filter(and_(Media.distinct_sources_count == 1, Media.copies_count == 1))
         elif protection_status == "protected":
-            query = query.filter(and_(prot_global.c.c_sources >= 2, prot_global.c.c_files == prot_global.c.c_sources))
+            query = query.filter(and_(Media.distinct_sources_count >= 2, Media.copies_count == Media.distinct_sources_count))
         elif protection_status == "intra_source_duplicate":
-            query = query.filter(prot_global.c.c_files > prot_global.c.c_sources)
+            query = query.filter(Media.copies_count > Media.distinct_sources_count)
 
     query = query.group_by(Media.id)
 

@@ -75,6 +75,10 @@ def run_db_migrations(target_engine):
                     conn.execute(text("ALTER TABLE media ADD COLUMN place_name VARCHAR(255)"))
                 if "is_favorite" not in cols:
                     conn.execute(text("ALTER TABLE media ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0"))
+                if "copies_count" not in cols:
+                    conn.execute(text("ALTER TABLE media ADD COLUMN copies_count INTEGER NOT NULL DEFAULT 0"))
+                if "distinct_sources_count" not in cols:
+                    conn.execute(text("ALTER TABLE media ADD COLUMN distinct_sources_count INTEGER NOT NULL DEFAULT 0"))
                 conn.commit()
         except Exception as e:
             print("Migration warning (media):", e)
@@ -149,6 +153,7 @@ def run_db_migrations(target_engine):
             "CREATE INDEX IF NOT EXISTS ix_media_is_favorite ON media (is_favorite)",
             "CREATE INDEX IF NOT EXISTS ix_media_user_type ON media (user_id, media_type)",
             "CREATE INDEX IF NOT EXISTS ix_media_coords ON media (latitude, longitude)",
+            "CREATE INDEX IF NOT EXISTS ix_media_user_protection ON media (user_id, distinct_sources_count, copies_count)",
             "CREATE INDEX IF NOT EXISTS ix_files_availability_status ON files (availability_status)",
             "CREATE INDEX IF NOT EXISTS ix_files_source_status ON files (source_id, availability_status)",
             "CREATE INDEX IF NOT EXISTS ix_files_media_status ON files (media_id, availability_status)",
@@ -163,6 +168,58 @@ def run_db_migrations(target_engine):
 
         # Setup SQLite FTS5 search index keyed by files.rowid (O(log N) insert/update/delete)
         ensure_files_fts(conn)
+        # Keep media.copies_count and media.distinct_sources_count maintained via triggers
+        ensure_media_count_triggers(conn)
+
+
+def ensure_media_count_triggers(conn, commit: bool = True, force_backfill: bool = False) -> None:
+    """Creates triggers keeping media.copies_count and media.distinct_sources_count in sync."""
+    from sqlalchemy import text
+    try:
+        recompute_new = (
+            "UPDATE media SET "
+            "  copies_count = (SELECT COUNT(*) FROM files WHERE media_id = NEW.media_id AND availability_status NOT IN ('missing', 'trashed')), "
+            "  distinct_sources_count = (SELECT COUNT(DISTINCT source_id) FROM files WHERE media_id = NEW.media_id AND availability_status NOT IN ('missing', 'trashed')) "
+            "WHERE id = NEW.media_id;"
+        )
+        recompute_old = (
+            "UPDATE media SET "
+            "  copies_count = (SELECT COUNT(*) FROM files WHERE media_id = OLD.media_id AND availability_status NOT IN ('missing', 'trashed')), "
+            "  distinct_sources_count = (SELECT COUNT(DISTINCT source_id) FROM files WHERE media_id = OLD.media_id AND availability_status NOT IN ('missing', 'trashed')) "
+            "WHERE id = OLD.media_id;"
+        )
+        conn.execute(text(
+            f"CREATE TRIGGER IF NOT EXISTS trg_files_counts_ai AFTER INSERT ON files BEGIN {recompute_new} END"
+        ))
+        conn.execute(text(
+            f"CREATE TRIGGER IF NOT EXISTS trg_files_counts_ad AFTER DELETE ON files BEGIN {recompute_old} END"
+        ))
+        conn.execute(text(
+            "CREATE TRIGGER IF NOT EXISTS trg_files_counts_au AFTER UPDATE OF availability_status, source_id, media_id ON files "
+            f"BEGIN {recompute_old} {recompute_new} END"
+        ))
+
+        needs_backfill = force_backfill
+        if not needs_backfill:
+            has_active = conn.execute(
+                text("SELECT 1 FROM files WHERE availability_status NOT IN ('missing', 'trashed') LIMIT 1")
+            ).fetchone()
+            has_nonzero = conn.execute(
+                text("SELECT 1 FROM media WHERE copies_count > 0 LIMIT 1")
+            ).fetchone()
+            needs_backfill = bool(has_active and not has_nonzero)
+
+        if needs_backfill:
+            conn.execute(text("UPDATE media SET copies_count = 0, distinct_sources_count = 0"))
+            conn.execute(text(
+                "UPDATE media SET "
+                "  copies_count = COALESCE((SELECT agg.c_files FROM (SELECT media_id, COUNT(*) AS c_files FROM files WHERE availability_status NOT IN ('missing', 'trashed') GROUP BY media_id) agg WHERE agg.media_id = media.id), 0), "
+                "  distinct_sources_count = COALESCE((SELECT agg.c_sources FROM (SELECT media_id, COUNT(DISTINCT source_id) AS c_sources FROM files WHERE availability_status NOT IN ('missing', 'trashed') GROUP BY media_id) agg WHERE agg.media_id = media.id), 0)"
+            ))
+        if commit:
+            conn.commit()
+    except Exception as e:
+        print("Migration warning (media_counts):", e)
 
 
 _FTS_CONTENT_EXPR = (
